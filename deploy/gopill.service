@@ -1,0 +1,11 @@
+[Unit]
+Description=gopill
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/gopill
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target
