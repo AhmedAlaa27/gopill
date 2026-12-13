@@ -37,6 +37,9 @@ type Peek struct {
 	OpenTarget string      // "" = no Open button; for PeekImage set lazily by main
 }
 
+// HasImage reports whether p is about an image, so its text can be copied.
+func (p Peek) HasImage() bool { return p.Kind == PeekImage || p.Kind == PeekScreenshot }
+
 const (
 	peekFor  = 3 * time.Second
 	mergeFor = time.Second

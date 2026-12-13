@@ -10,6 +10,8 @@ A hidden pill at the top centre of the screen for GNOME, written in Go. Loosely 
   image, and when you take a screenshot. Hovering it keeps it open.
 - **Open:** screenshots, copied images, copied URLs and copied paths to existing files get an
   Open button (default app via `xdg-open`). Scripts, executables and `.desktop` files never do.
+- **Copy text:** screenshots and copied images get a Copy text button that puts the text in them
+  on the clipboard. `tesseract` reads it locally, and only when you click.
 - No clipboard history. Copies marked secret by password managers are never read.
 
 Target: Ubuntu 26.04, GNOME on Wayland. gopill is an X11 client running under XWayland, because
@@ -21,6 +23,9 @@ GNOME offers Wayland apps no always-on-top windows and no background clipboard a
 sudo apt install libx11-xcb-dev libxkbcommon-x11-dev
 go build -tags nowayland -o gopill .
 ```
+
+Optional, for Copy text: `sudo apt install tesseract-ocr`, then restart gopill. Without it the
+button is hidden. Extra language packs (such as `tesseract-ocr-deu`) are picked up automatically.
 
 Tests: `go test -tags nowayland ./...`
 

@@ -36,6 +36,7 @@ const (
 	ActPlayPause
 	ActNext
 	ActOpen
+	ActCopyText
 	ActSeek // to View.SeekTo
 )
 
@@ -51,7 +52,7 @@ const (
 	shadowN, shadowA = 8, 6       // shadow layers and the alpha of each
 	bgA              = 0xc2       // with the shadow underneath, backgrounds are 80 % opaque
 	glowL, glowA     = 0.05, 0x70 // brightness cap and alpha of each of a peek's two glows
-	openL            = 0.12       // brightness cap of the Open button
+	openL            = 0.12       // brightness cap of a peek's buttons
 	scrimA           = 0xb8       // each of the two fades on the cover behind title and artist
 )
 
@@ -79,12 +80,14 @@ func mustIcon(data []byte) *widget.Icon {
 
 // View draws the model and turns clicks into Actions.
 type View struct {
-	prev, play, next, open widget.Clickable
-	bar                    gesture.Click
-	SeekTo                 time.Duration           // set with ActSeek
-	imgs                   map[image.Image]picture // so a frame doesn't re-upload or re-average
-	amp                    float32                 // wave amplitude, 0..1
-	ampAt                  time.Time               // when amp was last updated
+	prev, play, next, open, copyText widget.Clickable
+
+	CopyText bool // offer Copy text on peeks with an image
+	bar      gesture.Click
+	SeekTo   time.Duration           // set with ActSeek
+	imgs     map[image.Image]picture // so a frame doesn't re-upload or re-average
+	amp      float32                 // wave amplitude, 0..1
+	ampAt    time.Time               // when amp was last updated
 }
 
 // picture is an uploaded image and its average colour.
@@ -105,6 +108,8 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 		act = ActNext
 	case v.open.Clicked(gtx):
 		act = ActOpen
+	case v.copyText.Clicked(gtx):
+		act = ActCopyText
 	}
 
 	a := m.Opacity()
@@ -266,6 +271,13 @@ func (v *View) peek(gtx layout.Context, th *material.Theme, p Peek, ms media.Sta
 		gradient(gtx, f32.Point{}, alpha(glow, glowA), f32.Pt(to*float32(gtx.Constraints.Max.X), 0), alpha(glow, 0))
 	}
 
+	btn := func(gtx layout.Context, c *widget.Clickable, text string) layout.Dimensions {
+		b := material.Button(th, c, text)
+		b.Background, b.Color = darken(col, openL), fgColor
+		b.TextSize, b.CornerRadius = 12, 14
+		b.Inset = layout.Inset{Top: 5, Bottom: 5, Left: 12, Right: 12}
+		return layout.Inset{Left: 8}.Layout(gtx, b.Layout)
+	}
 	row := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -302,14 +314,16 @@ func (v *View) peek(gtx layout.Context, th *material.Theme, p Peek, ms media.Sta
 				)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !v.CopyText || !p.HasImage() {
+					return layout.Dimensions{}
+				}
+				return btn(gtx, &v.copyText, "Copy text")
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if p.OpenTarget == "" && p.Kind != PeekImage {
 					return layout.Dimensions{}
 				}
-				b := material.Button(th, &v.open, "Open")
-				b.Background, b.Color = darken(col, openL), fgColor
-				b.TextSize, b.CornerRadius = 12, 14
-				b.Inset = layout.Inset{Top: 5, Bottom: 5, Left: 12, Right: 12}
-				return layout.Inset{Left: 8}.Layout(gtx, b.Layout)
+				return btn(gtx, &v.open, "Open")
 			}),
 		)
 	}

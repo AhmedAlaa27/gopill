@@ -4,19 +4,23 @@ package main
 import (
 	"context"
 	"image"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gioui.org/app"
 	"gioui.org/font/gofont"
+	"gioui.org/io/clipboard"
 	"gioui.org/op"
 	"gioui.org/text"
 	"gioui.org/widget/material"
 
 	"github.com/AhmedAlaa27/gopill/internal/clip"
 	"github.com/AhmedAlaa27/gopill/internal/media"
+	"github.com/AhmedAlaa27/gopill/internal/ocr"
 	"github.com/AhmedAlaa27/gopill/internal/open"
 	"github.com/AhmedAlaa27/gopill/internal/pic"
 	"github.com/AhmedAlaa27/gopill/internal/shots"
@@ -64,6 +68,7 @@ func run() error {
 		clipPNG  []byte               // last copied image, written to disk only if opened
 		events   = make(chan any, 16) // event sources -> UI loop; only the loop touches state
 	)
+	view.CopyText = ocr.Available()
 	send := func(ev any) {
 		events <- ev
 		w.Invalidate()
@@ -177,7 +182,7 @@ func run() error {
 						ms = ev
 						m.SetPlayer(ms.Player != "", e.Now)
 					case shotEvent:
-						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Detail: filepath.Base(ev.path), Thumb: ev.img, OpenTarget: ev.path}, e.Now)
+						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Thumb: ev.img, OpenTarget: ev.path}, e.Now)
 					case clipText:
 						if ev.preview != "" {
 							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: ev.preview, OpenTarget: ev.target}, e.Now)
@@ -185,6 +190,14 @@ func run() error {
 					case clipImage:
 						clipPNG = ev.png
 						m.ShowPeek(ui.Peek{Kind: ui.PeekImage, Title: "Copied image", Thumb: ev.img}, e.Now)
+					case readDone:
+						text, msg := ev.result(clip.Copies())
+						if text != "" { // the clipboard watcher then shows "Copied"
+							gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
+						}
+						if msg != "" {
+							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: msg}, e.Now)
+						}
 					case artLoaded:
 						if ev.url == ms.Track.ArtURL {
 							art = ev.img
@@ -213,6 +226,19 @@ func run() error {
 			case ui.ActOpen:
 				openPeek(m.Peek(), clipPNG)
 				m.Dismiss(e.Now)
+			case ui.ActCopyText:
+				p, png, copies := m.Peek(), clipPNG, clip.Copies()
+				if !p.HasImage() {
+					break // replaced since it was drawn
+				}
+				m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Reading text…"}, e.Now)
+				go func() {
+					text, err := readImage(p, png)
+					if err != nil {
+						log.Println("copy text:", err)
+					}
+					send(readDone{copies, text, err})
+				}()
 			case ui.ActSeek:
 				player, id, pos := ms.Player, ms.Track.ID, view.SeekTo
 				go func() {
@@ -281,6 +307,39 @@ func openPeek(p ui.Peek, png []byte) {
 			log.Println("open:", err)
 		}
 	}()
+}
+
+// readDone is the text read from an image; copies is clip.Copies() when it was asked for.
+type readDone struct {
+	copies uint64
+	text   string
+	err    error
+}
+
+// result is what to copy, or what to say instead; neither if something newer was copied meanwhile.
+func (r readDone) result(copies uint64) (text, msg string) {
+	switch {
+	case copies != r.copies:
+		return "", ""
+	case r.err != nil:
+		return "", "Couldn't read text"
+	case r.text == "":
+		return "", "No text found"
+	}
+	return r.text, ""
+}
+
+// readImage reads the text in p's image: a screenshot's file, or the copied png.
+func readImage(p ui.Peek, png []byte) (string, error) {
+	if p.Kind == ui.PeekScreenshot {
+		var err error
+		if png, err = os.ReadFile(p.OpenTarget); err != nil {
+			return "", err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return ocr.Text(ctx, png)
 }
 
 func control(player, method string) {
