@@ -2,29 +2,25 @@
 package main
 
 import (
+	"context"
 	"image"
-	"image/color"
 	"log"
 	"os"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/font/gofont"
-	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
+	"github.com/AhmedAlaa27/gopill/internal/media"
 	"github.com/AhmedAlaa27/gopill/internal/ui"
 	"github.com/AhmedAlaa27/gopill/internal/xwin"
 )
 
-const (
-	cardW, cardH = 360, 160 // window size = expanded card (dp)
-	radius       = 18
-)
+const cardW, cardH = 360, 160 // window size = expanded card (dp)
 
 // hoverEvent is the pointer entering (true) or leaving the input region.
 type hoverEvent bool
@@ -59,12 +55,30 @@ func run() error {
 		attached bool
 		shaped   image.Rectangle
 		m        = ui.NewModel()
-		events   = make(chan any, 16) // event sources -> UI loop; only the loop touches m
+		view     ui.View
+		ms       media.State          // active player
+		art      image.Image          // ms.Track's cover, nil until loaded
+		events   = make(chan any, 16) // event sources -> UI loop; only the loop touches state
 	)
+	send := func(ev any) {
+		events <- ev
+		w.Invalidate()
+	}
 	go func() {
 		for h := range x.Hover() {
-			events <- hoverEvent(h)
-			w.Invalidate()
+			send(hoverEvent(h))
+		}
+	}()
+	go func() {
+		ch := make(chan media.State)
+		go func() {
+			for st := range ch {
+				send(st)
+			}
+		}()
+		for {
+			log.Println("media:", media.Watch(context.Background(), ch))
+			time.Sleep(5 * time.Second) // ponytail: fixed retry; session bus restarts are rare
 		}
 	}()
 	for {
@@ -88,6 +102,28 @@ func run() error {
 					switch ev := ev.(type) {
 					case hoverEvent:
 						m.Hover(bool(ev), e.Now)
+					case media.State:
+						if id := ev.Track.ID; id != "" && id != ms.Track.ID {
+							m.ShowPeek(ui.Peek{Kind: ui.PeekTrack, Title: ev.Track.Title, Detail: ev.Track.Artist}, e.Now)
+						}
+						if u := ev.Track.ArtURL; u != ms.Track.ArtURL {
+							art = nil
+							if u != "" {
+								go func() {
+									img, err := media.FetchArt(context.Background(), u)
+									if err != nil {
+										log.Println("art:", err)
+										return
+									}
+									send(artLoaded{u, img})
+								}()
+							}
+						}
+						ms = ev
+					case artLoaded:
+						if ev.url == ms.Track.ArtURL {
+							art = ev.img
+						}
 					}
 				default:
 					break drain
@@ -98,29 +134,36 @@ func run() error {
 			} else if exp := m.Expiry(); !exp.IsZero() {
 				gtx.Execute(op.InvalidateCmd{At: exp})
 			}
-			r := m.Rect(e.Size, gtx.Dp)
-			if attached && r != shaped {
+			if r := m.Rect(e.Size, gtx.Dp); attached && r != shaped {
 				x.SetInput(r)
 				shaped = r
 			}
-			draw(gtx, th, r, m.Phase() == ui.Card && r.Dy() >= e.Size.Y/2)
+			switch view.Layout(gtx, th, m, ms, art, e.Now) {
+			case ui.ActPrev:
+				control(ms.Player, "Previous")
+			case ui.ActPlayPause:
+				control(ms.Player, "PlayPause")
+			case ui.ActNext:
+				control(ms.Player, "Next")
+			}
 			e.Frame(gtx.Ops)
 		}
 	}
 }
 
-func draw(gtx layout.Context, th *material.Theme, r image.Rectangle, label bool) {
-	// fade in over the first 14 dp of height, so the 2 px hidden strip is invisible
-	a := min(1, max(0, float32(r.Dy()-2)/float32(gtx.Dp(14))))
-	bg := color.NRGBA{R: 0x20, G: 0x1e, B: 0x1c, A: uint8(255 * a)}
-	rad := min(gtx.Dp(radius), r.Dy()/2, r.Dx()/2)
-	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
-	if !label {
+// artLoaded is cover art fetched for url.
+type artLoaded struct {
+	url string
+	img image.Image
+}
+
+func control(player, method string) {
+	if player == "" {
 		return
 	}
-	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Exact(r.Size())
-	l := material.Body1(th, "Nothing playing")
-	l.Color = color.NRGBA{R: 0xf4, G: 0xf0, B: 0xea, A: 0xff}
-	layout.Center.Layout(gtx, l.Layout)
+	go func() {
+		if err := media.Control(player, method); err != nil {
+			log.Println("media:", err)
+		}
+	}()
 }
