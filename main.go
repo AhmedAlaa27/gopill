@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"image"
 	"image/png"
@@ -18,6 +19,7 @@ import (
 	"gioui.org/widget/material"
 	"golang.org/x/image/draw"
 
+	"github.com/AhmedAlaa27/gopill/internal/clip"
 	"github.com/AhmedAlaa27/gopill/internal/media"
 	"github.com/AhmedAlaa27/gopill/internal/shots"
 	"github.com/AhmedAlaa27/gopill/internal/ui"
@@ -100,6 +102,27 @@ func run() error {
 		}()
 		log.Println("screenshots:", shots.Watch(context.Background(), shots.Dir(home, ud), ch))
 	}()
+	go func() {
+		ch := make(chan clip.Item)
+		go func() {
+			for it := range ch {
+				if it.PNG == nil {
+					send(it)
+					continue
+				}
+				img, err := png.Decode(bytes.NewReader(it.PNG))
+				if err != nil {
+					log.Println("clipboard image:", err)
+					continue
+				}
+				send(clipImage{it.PNG, thumb(img, 112)})
+			}
+		}()
+		for {
+			log.Println("clipboard:", clip.Watch(context.Background(), ch))
+			time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
+		}
+	}()
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
@@ -141,6 +164,12 @@ func run() error {
 						ms = ev
 					case shotEvent:
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Detail: filepath.Base(ev.path), Thumb: ev.img, OpenTarget: ev.path}, e.Now)
+					case clip.Item:
+						if p := ui.PreviewText(ev.Text, 60); p != "" {
+							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: p}, e.Now)
+						}
+					case clipImage:
+						m.ShowPeek(ui.Peek{Kind: ui.PeekImage, Title: "Copied image", Thumb: ev.img}, e.Now)
 					case artLoaded:
 						if ev.url == ms.Track.ArtURL {
 							art = ev.img
@@ -182,6 +211,12 @@ func run() error {
 // artLoaded is cover art fetched for url.
 type artLoaded struct {
 	url string
+	img image.Image
+}
+
+// clipImage is a copied PNG and its thumbnail.
+type clipImage struct {
+	png []byte
 	img image.Image
 }
 
