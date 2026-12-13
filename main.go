@@ -115,7 +115,9 @@ func run() error {
 		go func() {
 			for it := range ch {
 				if it.PNG == nil {
-					send(it)
+					// TextTarget stats the path: done here, a hung mount can't freeze the UI loop.
+					target, _ := open.TextTarget(it.Text)
+					send(clipText{ui.PreviewText(it.Text, 60), target})
 					continue
 				}
 				img, err := pic.Decode(it.PNG)
@@ -172,10 +174,9 @@ func run() error {
 						ms = ev
 					case shotEvent:
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Detail: filepath.Base(ev.path), Thumb: ev.img, OpenTarget: ev.path}, e.Now)
-					case clip.Item:
-						if p := ui.PreviewText(ev.Text, 60); p != "" {
-							target, _ := open.TextTarget(ev.Text)
-							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: p, OpenTarget: target}, e.Now)
+					case clipText:
+						if ev.preview != "" {
+							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: ev.preview, OpenTarget: ev.target}, e.Now)
 						}
 					case clipImage:
 						clipPNG = ev.png
@@ -225,6 +226,11 @@ func run() error {
 type artLoaded struct {
 	url string
 	img image.Image
+}
+
+// clipText is copied text's preview and Open target ("" if none).
+type clipText struct {
+	preview, target string
 }
 
 // clipImage is a copied PNG and its thumbnail.
