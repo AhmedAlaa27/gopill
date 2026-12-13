@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	_ "image/jpeg" // Spotify art
-	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +13,8 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/AhmedAlaa27/gopill/internal/pic"
 )
 
 const (
@@ -225,6 +225,9 @@ func FetchArt(ctx context.Context, u string) (image.Image, error) {
 		return nil, fmt.Errorf("media: unsupported art URL %q", u)
 	}
 	defer r.Close()
-	img, _, err := image.Decode(io.LimitReader(r, maxArt))
-	return img, err
+	b, err := io.ReadAll(io.LimitReader(r, maxArt))
+	if err != nil {
+		return nil, err
+	}
+	return pic.Decode(b)
 }

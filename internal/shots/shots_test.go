@@ -91,3 +91,24 @@ func TestWatchIgnoresNonPNG(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+func TestWatchDirRemoved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Screenshots")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- Watch(context.Background(), dir, make(chan string)) }()
+	time.Sleep(50 * time.Millisecond)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errc:
+		if err == nil {
+			t.Fatal("Watch returned nil after its folder vanished")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Watch kept running on a removed folder: the watch is dead, it must return so the caller re-watches")
+	}
+}

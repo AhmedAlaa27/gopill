@@ -2,10 +2,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"image"
-	"image/png"
 	"log"
 	"os"
 	"path/filepath"
@@ -17,11 +15,11 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
-	"golang.org/x/image/draw"
 
 	"github.com/AhmedAlaa27/gopill/internal/clip"
 	"github.com/AhmedAlaa27/gopill/internal/media"
 	"github.com/AhmedAlaa27/gopill/internal/open"
+	"github.com/AhmedAlaa27/gopill/internal/pic"
 	"github.com/AhmedAlaa27/gopill/internal/shots"
 	"github.com/AhmedAlaa27/gopill/internal/ui"
 	"github.com/AhmedAlaa27/gopill/internal/xwin"
@@ -102,7 +100,15 @@ func run() error {
 				send(shotEvent{p, img})
 			}
 		}()
-		log.Println("screenshots:", shots.Watch(context.Background(), shots.Dir(home, ud), ch))
+		dir := shots.Dir(home, ud)
+		for {
+			// GNOME creates the folder on the first screenshot; make it now so the watch can start.
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				log.Println("screenshots:", err)
+			}
+			log.Println("screenshots:", shots.Watch(context.Background(), dir, ch))
+			time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
+		}
 	}()
 	go func() {
 		ch := make(chan clip.Item)
@@ -112,12 +118,12 @@ func run() error {
 					send(it)
 					continue
 				}
-				img, err := png.Decode(bytes.NewReader(it.PNG))
+				img, err := pic.Decode(it.PNG)
 				if err != nil {
 					log.Println("clipboard image:", err)
 					continue
 				}
-				send(clipImage{it.PNG, thumb(img, 112)})
+				send(clipImage{it.PNG, pic.Thumb(img, 112)})
 			}
 		}()
 		for {
@@ -233,28 +239,17 @@ type shotEvent struct {
 	img  image.Image
 }
 
+// decodeThumb loads a screenshot as a thumbnail 112 px high (2x the 40 dp peek thumbnail plus headroom).
 func decodeThumb(path string) (image.Image, error) {
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	img, err := png.Decode(f)
+	img, err := pic.Decode(b)
 	if err != nil {
 		return nil, err
 	}
-	return thumb(img, 112), nil
-}
-
-// thumb scales img to h px high (2x the 40 dp peek thumbnail plus headroom), keeping its aspect.
-func thumb(img image.Image, h int) image.Image {
-	b := img.Bounds()
-	if b.Dy() <= h {
-		return img
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, max(1, b.Dx()*h/b.Dy()), h))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
-	return dst
+	return pic.Thumb(img, 112), nil
 }
 
 // openPeek opens p's target; a copied image is saved to the cache first.

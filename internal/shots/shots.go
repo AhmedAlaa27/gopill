@@ -33,7 +33,7 @@ func Dir(home string, userDirs []byte) string {
 }
 
 // Watch sends the path of each .png finished in dir (written or renamed in), skipping
-// dotfiles. dir must exist. It returns ctx.Err() when ctx ends.
+// dotfiles. dir must exist. It returns ctx.Err() when ctx ends, or an error if dir goes away.
 func Watch(ctx context.Context, dir string, out chan<- string) error {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
@@ -60,6 +60,9 @@ func Watch(ctx context.Context, dir string, out chan<- string) error {
 			ev := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
 			start := off + unix.SizeofInotifyEvent
 			off = start + int(ev.Len)
+			if ev.Mask&unix.IN_IGNORED != 0 { // dir deleted or unmounted: this watch is dead
+				return &os.PathError{Op: "inotify", Path: dir, Err: os.ErrNotExist}
+			}
 			name := string(bytes.TrimRight(buf[start:off], "\x00"))
 			if name == "" || strings.HasPrefix(name, ".") || !strings.EqualFold(filepath.Ext(name), ".png") {
 				continue
