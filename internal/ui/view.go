@@ -48,9 +48,11 @@ const (
 	wavePeriod = 1500 * time.Millisecond
 	waveEase   = 200 * time.Millisecond // wave flattening on pause, rising on play
 
-	shadowN, shadowA = 8, 6 // shadow layers and the alpha of each
-	bgA              = 0xc2 // with the shadow underneath, backgrounds are 80 % opaque
-	scrimA           = 0xb8 // each of the two fades on the cover behind title and artist
+	shadowN, shadowA = 8, 6       // shadow layers and the alpha of each
+	bgA              = 0xc2       // with the shadow underneath, backgrounds are 80 % opaque
+	glowL, glowA     = 0.05, 0x70 // brightness cap and alpha of each of a peek's two glows
+	openL            = 0.12       // brightness cap of the Open button
+	scrimA           = 0xb8       // each of the two fades on the cover behind title and artist
 )
 
 var (
@@ -62,6 +64,9 @@ var (
 	icPlay  = mustIcon(icons.AVPlayArrow)
 	icPause = mustIcon(icons.AVPause)
 	icNext  = mustIcon(icons.AVSkipNext)
+	icCopy  = mustIcon(icons.ContentContentCopy)
+	icImage = mustIcon(icons.ImageImage)
+	icShot  = mustIcon(icons.ImagePhotoCamera)
 )
 
 func mustIcon(data []byte) *widget.Icon {
@@ -127,7 +132,7 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 	case Card:
 		v.card(gtx, th, ms, art, now, &act)
 	case Peeking:
-		v.peek(gtx, th, m.Peek(), art)
+		v.peek(gtx, th, m.Peek(), ms, art, now)
 	}
 	return act
 }
@@ -163,7 +168,10 @@ func (v *View) card(gtx layout.Context, th *material.Theme, ms media.State, art 
 			return layout.Center.Layout(gtx, label(th, name[:n], 12, nearBlack, font.Bold))
 		})
 		place(gtx, pad+28, 200, inner-28, 20, func(gtx layout.Context) layout.Dimensions {
-			return layout.W.Layout(gtx, label(th, name, 13, dimColor, font.Normal))
+			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.Y = 0 // W keeps it, which would stretch the label
+				return label(th, name, 13, dimColor, font.Normal)(gtx)
+			})
 		})
 	}
 
@@ -245,28 +253,58 @@ func (v *View) progress(gtx layout.Context, ms media.State, pos time.Duration, c
 	return layout.Dimensions{Size: sz}
 }
 
-func (v *View) peek(gtx layout.Context, th *material.Theme, p Peek, art image.Image) {
-	thumb := p.Thumb
-	if p.Kind == PeekTrack {
-		thumb = art
+func (v *View) peek(gtx layout.Context, th *material.Theme, p Peek, ms media.State, art image.Image, now time.Time) {
+	var col color.NRGBA
+	var ic *widget.Icon // drawn when there is no picture
+	pic := p.Thumb
+	switch p.Kind {
+	case PeekTrack:
+		pic, col = art, v.colour(art)
+	case PeekText:
+		ic, col = icCopy, color.NRGBA{R: 0x7c, G: 0x6b, B: 0xf0, A: 0xff}
+	case PeekImage:
+		ic, col = icImage, color.NRGBA{R: 0x3b, G: 0x8b, B: 0xff, A: 0xff}
+	case PeekScreenshot:
+		ic, col = icShot, color.NRGBA{R: 0x35, G: 0xc7, B: 0x59, A: 0xff}
 	}
-	layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	for _, to := range []float32{0.35, 0.6} { // two, for a softer end
+		glow := darken(col, glowL)
+		gradient(gtx, f32.Point{}, alpha(glow, glowA), f32.Pt(to*float32(gtx.Constraints.Max.X), 0), alpha(glow, 0))
+	}
+
+	row := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if thumb == nil && p.Kind != PeekTrack {
+				if pic != nil || ic == nil {
+					return v.image(pic, 28, 28, 14)(gtx)
+				}
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(28), gtx.Dp(28)))
+				paint.FillShape(gtx.Ops, col, clip.Ellipse{Max: gtx.Constraints.Max}.Op(gtx.Ops))
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = gtx.Dp(18)
+					return ic.Layout(gtx, fgColor)
+				})
+			}),
+			layout.Rigid(layout.Spacer{Width: 10}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.Kind != PeekTrack {
 					return layout.Dimensions{}
 				}
-				w := unit.Dp(40)
-				if thumb != nil {
-					b := thumb.Bounds()
-					w = min(72, unit.Dp(40*float32(b.Dx())/float32(max(1, b.Dy()))))
-				}
-				return layout.Inset{Right: 10}.Layout(gtx, v.image(thumb, w, 40, 8))
+				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return bars(gtx, accent(col), ms.Status == media.Playing, now)
+				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(label(th, p.Title, 14, fgColor, font.Bold)),
-					layout.Rigid(label(th, p.Detail, 12, dimColor, font.Normal)),
+				w, detail := gtx.Constraints.Max.X, p.Detail
+				if p.Title != "" && detail != "" {
+					detail = " · " + detail
+				}
+				return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Max.X = titleMax(w, p.Detail)
+						return label(th, p.Title, 14, fgColor, font.Bold)(gtx)
+					}),
+					layout.Flexed(1, label(th, detail, 14, dimColor, font.Normal)),
 				)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -274,13 +312,44 @@ func (v *View) peek(gtx layout.Context, th *material.Theme, p Peek, art image.Im
 					return layout.Dimensions{}
 				}
 				b := material.Button(th, &v.open, "Open")
-				b.Background, b.Color = color.NRGBA{R: 0xf4, G: 0xf0, B: 0xea, A: 0x30}, fgColor
-				b.TextSize, b.CornerRadius = 13, 14
-				b.Inset = layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}
+				b.Background, b.Color = darken(col, openL), fgColor
+				b.TextSize, b.CornerRadius = 12, 14
+				b.Inset = layout.Inset{Top: 5, Bottom: 5, Left: 12, Right: 12}
 				return layout.Inset{Left: 8}.Layout(gtx, b.Layout)
 			}),
 		)
+	}
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: 6, Right: 6}.Layout(gtx, row)
 	})
+}
+
+// titleMax is how wide a peek's title may get in a row w wide, leaving room for detail.
+func titleMax(w int, detail string) int {
+	if detail == "" {
+		return w
+	}
+	return w * 65 / 100
+}
+
+// bars draws three small level bars, moving while playing.
+func bars(gtx layout.Context, c color.NRGBA, playing bool, now time.Time) layout.Dimensions {
+	const n = 3
+	w, gap, low, high := gtx.Dp(3), gtx.Dp(2), gtx.Dp(5), gtx.Dp(14)
+	for i := range n {
+		h := low
+		if playing {
+			// each bar has its own whole number of cycles in 3 s, so the loop has no jump
+			t := float64(now.UnixMilli()%3000) / 3000
+			h += int(float64(high-low) * (0.5 + 0.5*math.Sin(2*math.Pi*(float64([n]int{4, 5, 3}[i])*t+0.2*float64(i)))))
+		}
+		x := i * (w + gap)
+		paint.FillShape(gtx.Ops, c, clip.UniformRRect(image.Rect(x, (high-h)/2, x+w, (high+h)/2), w/2).Op(gtx.Ops))
+	}
+	if playing {
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	return layout.Dimensions{Size: image.Pt(n*w+(n-1)*gap, high)}
 }
 
 // image draws img at w×h dp, cropped to fill, with corners of radius rad; a placeholder if nil.
@@ -420,11 +489,16 @@ func average(img image.Image) color.NRGBA {
 	return color.NRGBA{R: ch(r), G: ch(g), B: ch(b), A: 0xff}
 }
 
-// tint is c darkened enough to be a background for fgColor and dimColor.
-func tint(c color.NRGBA) color.NRGBA {
+// darken scales c down to a luminance of at most lum.
+func darken(c color.NRGBA, lum float64) color.NRGBA {
 	r, g, b := linear(c)
-	k := min(1, 0.02/luminance(r, g, b)) // black: +Inf, so 1
-	c = fromLinear(r*k, g*k, b*k)
+	k := min(1, lum/luminance(r, g, b)) // black: +Inf, so 1
+	return fromLinear(r*k, g*k, b*k)
+}
+
+// tint is c darkened enough to be a background for fgColor and dimColor, but not below nearBlack.
+func tint(c color.NRGBA) color.NRGBA {
+	c = darken(c, 0.02)
 	if luminance(linear(c)) < luminance(linear(nearBlack)) {
 		return nearBlack
 	}

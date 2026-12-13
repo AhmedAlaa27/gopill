@@ -51,7 +51,7 @@ does not count as leaving. The shadow lets clicks through. The hidden hover stri
 ### Transparency
 
 Card and peek backgrounds are 80 % opaque. Cover, text, icons and buttons are drawn on top as
-usual. 80 % is the most see-through value that keeps dim text above 4.5:1 with a white window
+usual. 80 % keeps dim text above 4.5:1 and the wave above 3:1 even with a white window
 behind; it needs slightly darker tints and slightly brighter dim text than today.
 
 ### Card, 340×350, radius 30

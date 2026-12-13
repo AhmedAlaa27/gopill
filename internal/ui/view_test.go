@@ -60,6 +60,13 @@ func TestColoursStayReadable(t *testing.T) {
 		if got := contrast(on(accent(c)), onWhite(card...)); got < 3 {
 			t.Errorf("%v: wave %.1f", c, got)
 		}
+		peek := append(card[:shadowN:shadowN], alpha(nearBlack, bgA), alpha(darken(c, glowL), glowA), alpha(darken(c, glowL), glowA))
+		if got := contrast(onWhite(append(peek, dimColor)...), onWhite(peek...)); got < 4.5 {
+			t.Errorf("%v: dim text on peek glow %.1f", c, got)
+		}
+		if got := contrast(onWhite(fgColor), onWhite(darken(c, openL))); got < 4.5 {
+			t.Errorf("%v: Open %.1f", c, got)
+		}
 		// worst case: white cover under the fade
 		if got := contrast(onWhite(white, scrim, scrim, dimColor), onWhite(white, scrim, scrim)); got < 4.5 {
 			t.Errorf("%v: artist on cover %.1f", c, got)
@@ -91,5 +98,14 @@ func TestPlayerName(t *testing.T) {
 		if got := playerName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestTitleLeavesRoomForDetail(t *testing.T) {
+	if got := titleMax(300, "Artist"); got != 195 { // 65 %
+		t.Errorf("with detail: %d", got)
+	}
+	if got := titleMax(300, ""); got != 300 {
+		t.Errorf("alone: %d", got)
 	}
 }
