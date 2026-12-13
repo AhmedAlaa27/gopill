@@ -23,8 +23,9 @@ const (
 	secretHint = "x-kde-passwordManagerHint"
 	maxText    = 1 << 20
 	maxImage   = 32 << 20
-	timeout    = 2 * time.Second // owner that never answers
 )
+
+var timeout = 2 * time.Second // owner that never answers (a var for tests)
 
 // priority: image first, then text, best encoding first.
 var targets = []string{"image/png", "UTF8_STRING", "text/plain;charset=utf-8", "STRING"}
@@ -72,13 +73,8 @@ func Watch(ctx context.Context, out chan<- Item) error {
 		}
 		w.atoms[n], w.names[r.Atom] = r.Atom, n
 	}
-	// An unmapped InputOnly window to receive the selection into.
-	if w.win, err = xproto.NewWindowId(x); err != nil {
-		return err
-	}
-	scr := xproto.Setup(x).DefaultScreen(x)
-	if err := xproto.CreateWindowChecked(x, 0, w.win, scr.Root, 0, 0, 1, 1, 0, xproto.WindowClassInputOnly,
-		scr.RootVisual, xproto.CwEventMask, []uint32{xproto.EventMaskPropertyChange}).Check(); err != nil {
+	// XFixes reports owner changes to this window; reads use their own windows.
+	if w.win, err = w.window(); err != nil {
 		return err
 	}
 	if err := xfixes.SelectSelectionInputChecked(x, w.win, w.atoms["CLIPBOARD"], xfixes.SelectionEventMaskSetSelectionOwner).Check(); err != nil {
@@ -119,8 +115,8 @@ func Watch(ctx context.Context, out chan<- Item) error {
 			continue
 		}
 		it, ok := w.read(e.SelectionTimestamp)
-		if !ok {
-			continue
+		if !ok || w.next != nil {
+			continue // a newer copy arrived mid-read: what we got may be its data (a secret too)
 		}
 		select {
 		case out <- it:
@@ -131,8 +127,15 @@ func Watch(ctx context.Context, out chan<- Item) error {
 }
 
 // read fetches the copy made at ts; false for secrets, unknown formats, oversize or errors.
+// Each read gets a fresh requestor window: destroying it aborts an owner's unfinished INCR
+// transfer and makes late replies to it miss, so they can't leak into the next copy.
 func (w *watcher) read(ts xproto.Timestamp) (Item, bool) {
-	data, err := w.convert(w.atoms["TARGETS"], ts, 4096)
+	req, err := w.window()
+	if err != nil {
+		return Item{}, false
+	}
+	defer xproto.DestroyWindow(w.x, req)
+	data, err := w.convert(req, w.atoms["TARGETS"], ts, 4096)
 	if err != nil {
 		return Item{}, false
 	}
@@ -147,23 +150,33 @@ func (w *watcher) read(ts xproto.Timestamp) (Item, bool) {
 	case "":
 		return Item{}, false
 	case "image/png":
-		data, err = w.convert(w.atoms[target], ts, maxImage)
+		data, err = w.convert(req, w.atoms[target], ts, maxImage)
 		return Item{PNG: data}, err == nil && len(data) > 0
 	default:
 		// ponytail: STRING (Latin-1) is taken as UTF-8; every app here also offers UTF8_STRING
-		data, err = w.convert(w.atoms[target], ts, maxText)
+		data, err = w.convert(req, w.atoms[target], ts, maxText)
 		return Item{Text: string(data)}, err == nil
 	}
 }
 
-// convert asks the owner for target and reads the reply, following INCR transfers.
-func (w *watcher) convert(target xproto.Atom, ts xproto.Timestamp, limit int) ([]byte, error) {
+// window creates an unmapped InputOnly window that receives selection data.
+func (w *watcher) window() (xproto.Window, error) {
+	win, err := xproto.NewWindowId(w.x)
+	if err != nil {
+		return 0, err
+	}
+	scr := xproto.Setup(w.x).DefaultScreen(w.x)
+	return win, xproto.CreateWindowChecked(w.x, 0, win, scr.Root, 0, 0, 1, 1, 0, xproto.WindowClassInputOnly,
+		scr.RootVisual, xproto.CwEventMask, []uint32{xproto.EventMaskPropertyChange}).Check()
+}
+
+// convert asks the owner for target into req and reads the reply, following INCR transfers.
+func (w *watcher) convert(req xproto.Window, target xproto.Atom, ts xproto.Timestamp, limit int) ([]byte, error) {
 	prop := w.atoms["GOPILL_SEL"]
-	xproto.DeleteProperty(w.x, w.win, prop)
-	xproto.ConvertSelection(w.x, w.win, w.atoms["CLIPBOARD"], target, prop, ts)
+	xproto.ConvertSelection(w.x, req, w.atoms["CLIPBOARD"], target, prop, ts)
 	ev, err := w.wait(func(ev xgb.Event) bool {
 		e, ok := ev.(xproto.SelectionNotifyEvent)
-		return ok && e.Requestor == w.win
+		return ok && e.Requestor == req && e.Target == target
 	})
 	if err != nil {
 		return nil, err
@@ -172,7 +185,7 @@ func (w *watcher) convert(target xproto.Atom, ts xproto.Timestamp, limit int) ([
 		return nil, errors.New("clip: owner refused conversion")
 	}
 	get := func() (*xproto.GetPropertyReply, error) {
-		return xproto.GetProperty(w.x, true, w.win, prop, xproto.GetPropertyTypeAny, 0, uint32(limit/4+1)).Reply()
+		return xproto.GetProperty(w.x, true, req, prop, xproto.GetPropertyTypeAny, 0, uint32(limit/4+1)).Reply()
 	}
 	r, err := get() // deleting it also tells an INCR owner to start sending
 	if err != nil {
@@ -188,7 +201,7 @@ func (w *watcher) convert(target xproto.Atom, ts xproto.Timestamp, limit int) ([
 	for {
 		if _, err := w.wait(func(ev xgb.Event) bool {
 			e, ok := ev.(xproto.PropertyNotifyEvent)
-			return ok && e.Window == w.win && e.Atom == prop && e.State == xproto.PropertyNewValue
+			return ok && e.Window == req && e.Atom == prop && e.State == xproto.PropertyNewValue
 		}); err != nil {
 			return nil, err
 		}
