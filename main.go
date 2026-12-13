@@ -4,8 +4,10 @@ package main
 import (
 	"context"
 	"image"
+	"image/png"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"gioui.org/app"
@@ -14,8 +16,10 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+	"golang.org/x/image/draw"
 
 	"github.com/AhmedAlaa27/gopill/internal/media"
+	"github.com/AhmedAlaa27/gopill/internal/shots"
 	"github.com/AhmedAlaa27/gopill/internal/ui"
 	"github.com/AhmedAlaa27/gopill/internal/xwin"
 )
@@ -81,6 +85,21 @@ func run() error {
 			time.Sleep(5 * time.Second) // ponytail: fixed retry; session bus restarts are rare
 		}
 	}()
+	go func() {
+		home, _ := os.UserHomeDir()
+		ud, _ := os.ReadFile(filepath.Join(home, ".config", "user-dirs.dirs"))
+		ch := make(chan string)
+		go func() {
+			for p := range ch {
+				img, err := decodeThumb(p)
+				if err != nil {
+					log.Println("screenshot:", err) // still peek, without a thumbnail
+				}
+				send(shotEvent{p, img})
+			}
+		}()
+		log.Println("screenshots:", shots.Watch(context.Background(), shots.Dir(home, ud), ch))
+	}()
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
@@ -120,6 +139,8 @@ func run() error {
 							}
 						}
 						ms = ev
+					case shotEvent:
+						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Detail: filepath.Base(ev.path), Thumb: ev.img, OpenTarget: ev.path}, e.Now)
 					case artLoaded:
 						if ev.url == ms.Track.ArtURL {
 							art = ev.img
@@ -162,6 +183,36 @@ func run() error {
 type artLoaded struct {
 	url string
 	img image.Image
+}
+
+// shotEvent is a new screenshot file and its thumbnail (nil if it didn't decode).
+type shotEvent struct {
+	path string
+	img  image.Image
+}
+
+func decodeThumb(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	return thumb(img, 112), nil
+}
+
+// thumb scales img to h px high (2x the 40 dp peek thumbnail plus headroom), keeping its aspect.
+func thumb(img image.Image, h int) image.Image {
+	b := img.Bounds()
+	if b.Dy() <= h {
+		return img
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, max(1, b.Dx()*h/b.Dy()), h))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	return dst
 }
 
 func control(player, method string) {
