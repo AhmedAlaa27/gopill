@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,14 +46,16 @@ func Watch(ctx context.Context, out chan<- State) error {
 	sigs := make(chan *dbus.Signal, 64)
 	conn.Signal(sigs)
 
-	players := map[string]State{} // well-known name -> state
-	owners := map[string]string{} // unique name (signal sender) -> well-known name
+	players := map[string]State{}   // well-known name -> state
+	owners := map[string][]string{} // unique name (signal sender) -> its well-known names (VLC has two)
 	add := func(name string) {
 		var owner string
 		if err := conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, name).Store(&owner); err != nil {
 			return
 		}
-		owners[owner] = name // kept even if GetAll fails: the next PropertiesChanged retries
+		if !slices.Contains(owners[owner], name) {
+			owners[owner] = append(owners[owner], name) // kept even if GetAll fails: the next PropertiesChanged retries
+		}
 		var props map[string]dbus.Variant
 		if err := conn.Object(name, path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, playerIf).Store(&props); err != nil {
 			return
@@ -125,7 +128,10 @@ func Watch(ctx context.Context, out chan<- State) error {
 			if dbus.Store(sig.Body, &name, &old, &owner) != nil || !strings.HasPrefix(name, prefix) {
 				continue
 			}
-			delete(owners, old)
+			owners[old] = slices.DeleteFunc(owners[old], func(n string) bool { return n == name })
+			if len(owners[old]) == 0 {
+				delete(owners, old)
+			}
 			delete(players, name)
 			if owner != "" {
 				add(name)
@@ -134,37 +140,41 @@ func Watch(ctx context.Context, out chan<- State) error {
 			var iface string
 			var changed map[string]dbus.Variant
 			var invalidated []string
-			name, ok := owners[sig.Sender]
-			if !ok || dbus.Store(sig.Body, &iface, &changed, &invalidated) != nil || iface != playerIf {
+			if dbus.Store(sig.Body, &iface, &changed, &invalidated) != nil || iface != playerIf {
 				continue
 			}
-			if _, ok := players[name]; !ok {
-				add(name) // appeared before its Player interface was ready
+			for _, name := range owners[sig.Sender] {
+				if _, ok := players[name]; !ok {
+					add(name) // appeared before its Player interface was ready
+				}
+				s, ok := players[name]
+				if !ok {
+					continue
+				}
+				if md, ok := changed["Metadata"].Value().(map[string]dbus.Variant); ok {
+					s.Track = parseMetadata(md)
+					readPos(&s) // a new track starts at its own position
+				}
+				if st, ok := changed["PlaybackStatus"].Value().(string); ok {
+					s.Status = parseStatus(st)
+					readPos(&s) // Position isn't signalled
+				}
+				if r, ok := changed["Rate"].Value().(float64); ok && r > 0 {
+					s.Rate = r
+				}
+				players[name] = s
 			}
-			s, ok := players[name]
-			if !ok {
-				continue
-			}
-			if md, ok := changed["Metadata"].Value().(map[string]dbus.Variant); ok {
-				s.Track = parseMetadata(md)
-				readPos(&s) // a new track starts at its own position
-			}
-			if st, ok := changed["PlaybackStatus"].Value().(string); ok {
-				s.Status = parseStatus(st)
-				readPos(&s) // Position isn't signalled
-			}
-			if r, ok := changed["Rate"].Value().(float64); ok && r > 0 {
-				s.Rate = r
-			}
-			players[name] = s
 		case playerIf + ".Seeked":
 			var p int64
-			s, ok := players[owners[sig.Sender]]
-			if !ok || dbus.Store(sig.Body, &p) != nil {
+			if dbus.Store(sig.Body, &p) != nil {
 				continue
 			}
-			s.Pos, s.PosAt = time.Duration(p)*time.Microsecond, time.Now()
-			players[s.Player] = s
+			for _, name := range owners[sig.Sender] {
+				if s, ok := players[name]; ok {
+					s.Pos, s.PosAt = time.Duration(p)*time.Microsecond, time.Now()
+					players[name] = s
+				}
+			}
 		}
 		if err := emit(); err != nil {
 			return err
