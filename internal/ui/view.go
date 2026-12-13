@@ -76,26 +76,24 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 		act = ActOpen
 	}
 
-	win := gtx.Constraints.Max
-	r := m.Rect(win, gtx.Dp)
-	// fade in over the first 14 dp of height, so the 2 px hidden strip is invisible
-	a := min(1, max(0, float32(r.Dy()-stripH)/float32(gtx.Dp(14))))
+	a := m.Opacity()
 	if a == 0 {
 		return act
 	}
+	win := gtx.Constraints.Max
+	r := m.Rect(win, gtx.Dp)
 	defer paint.PushOpacity(gtx.Ops, a).Pop()
 	defer clip.UniformRRect(r, min(gtx.Dp(radius), r.Dy()/2, r.Dx()/2)).Push(gtx.Ops).Pop()
 	paint.Fill(gtx.Ops, bgColor)
 
-	// Content is laid out at its final size and revealed by the growing clip: no reflow.
-	switch m.Phase() {
+	// Content is laid out at its final place and size and revealed by the growing clip: no reflow.
+	to := m.target(m.Shown(), win, gtx.Dp)
+	defer op.Offset(to.Min).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(to.Size())
+	switch m.Shown() {
 	case Card:
-		gtx.Constraints = layout.Exact(win)
 		v.card(gtx, th, ms, art, now, &act)
 	case Peeking:
-		w := gtx.Dp(peekW)
-		defer op.Offset(image.Pt((win.X-w)/2, 0)).Push(gtx.Ops).Pop()
-		gtx.Constraints = layout.Exact(image.Pt(w, gtx.Dp(peekH)))
 		v.peek(gtx, th, m.Peek(), art)
 	}
 	return act

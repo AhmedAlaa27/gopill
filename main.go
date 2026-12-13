@@ -13,7 +13,6 @@ import (
 	"gioui.org/font/gofont"
 	"gioui.org/op"
 	"gioui.org/text"
-	"gioui.org/unit"
 	"gioui.org/widget/material"
 
 	"github.com/AhmedAlaa27/gopill/internal/clip"
@@ -24,8 +23,6 @@ import (
 	"github.com/AhmedAlaa27/gopill/internal/ui"
 	"github.com/AhmedAlaa27/gopill/internal/xwin"
 )
-
-const cardW, cardH = 360, 160 // window size = expanded card (dp)
 
 // hoverEvent is the pointer entering (true) or leaving the input region.
 type hoverEvent bool
@@ -50,7 +47,7 @@ func run() error {
 	defer x.Close()
 
 	w := new(app.Window)
-	w.Option(app.Title("gopill"), app.Size(unit.Dp(cardW), unit.Dp(cardH)), app.Decorated(false))
+	w.Option(app.Title("gopill"), app.Size(ui.WinW, ui.WinH), app.Decorated(false))
 
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
@@ -172,6 +169,7 @@ func run() error {
 							}
 						}
 						ms = ev
+						m.SetPlayer(ms.Player != "", e.Now)
 					case shotEvent:
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Detail: filepath.Base(ev.path), Thumb: ev.img, OpenTarget: ev.path}, e.Now)
 					case clipText:
@@ -195,7 +193,7 @@ func run() error {
 			} else if exp := m.Expiry(); !exp.IsZero() {
 				gtx.Execute(op.InvalidateCmd{At: exp})
 			}
-			if r := m.Rect(e.Size, gtx.Dp); attached && r != shaped {
+			if r := m.Input(e.Size, gtx.Dp); attached && r != shaped {
 				x.SetInput(r)
 				shaped = r
 			}

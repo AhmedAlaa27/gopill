@@ -40,24 +40,32 @@ type Peek struct {
 const (
 	peekFor  = 3 * time.Second
 	mergeFor = time.Second
-	animFor  = 180 * time.Millisecond
+	openFor  = 350 * time.Millisecond
+	closeFor = 220 * time.Millisecond
 	stripW   = 220 // px
 	stripH   = 2   // px
-	peekW    = unit.Dp(320)
-	peekH    = unit.Dp(56)
+
+	// WinW and WinH are the window: the card plus room for topGap, shadow and overshoot.
+	WinW, WinH   = unit.Dp(388), unit.Dp(390)
+	cardW, cardH = unit.Dp(340), unit.Dp(350)
+	peekW, peekH = unit.Dp(320), unit.Dp(40)
+	topGap       = unit.Dp(8)
 )
 
 // Model decides phase, peek and the animated rect. Time is always passed in.
 type Model struct {
 	phase   Phase
+	closing Phase // what was open before Hidden, still drawn while it closes
+	player  bool  // something to show in the card
 	peek    Peek
 	peekAt  time.Time
 	hover   bool
 	expiry  time.Time // zero while paused or not peeking
 	now     time.Time // last Tick
 	from    image.Rectangle
+	fromA   float32         // opacity at changed
 	last    image.Rectangle // last rect returned by Rect
-	changed time.Time       // last phase change
+	changed time.Time       // start of the last transition
 }
 
 func NewModel() *Model { return &Model{} }
@@ -72,7 +80,35 @@ func (m *Model) setPhase(p Phase, now time.Time) {
 	if p == m.phase {
 		return
 	}
-	m.phase, m.from, m.changed = p, m.last, now
+	m.start(now)
+	if p == Hidden {
+		m.closing = m.phase
+	}
+	m.phase = p
+}
+
+// start begins a transition from what was last drawn.
+func (m *Model) start(now time.Time) {
+	m.from, m.fromA, m.changed = m.last, m.Opacity(), now
+}
+
+// SetPlayer reports whether there is a player; without one the card is only a small pill.
+func (m *Model) SetPlayer(on bool, now time.Time) {
+	if on == m.player {
+		return
+	}
+	if m.phase == Card {
+		m.start(now)
+	}
+	m.player = on
+}
+
+// Shown is the phase to draw: while closing, the one that was open.
+func (m *Model) Shown() Phase {
+	if m.phase == Hidden && m.animating() {
+		return m.closing
+	}
+	return m.phase
 }
 
 // Hover reports the pointer entering or leaving the input region.
@@ -127,27 +163,77 @@ func (m *Model) Tick(now time.Time) (animating bool) {
 		m.expiry = time.Time{}
 		m.setPhase(Hidden, now)
 	}
-	return !m.changed.IsZero() && now.Sub(m.changed) < animFor
+	return m.animating()
+}
+
+// length is how long the current transition takes.
+func (m *Model) length() time.Duration {
+	if m.phase == Hidden {
+		return closeFor
+	}
+	return openFor
+}
+
+func (m *Model) animating() bool {
+	return !m.changed.IsZero() && m.now.Sub(m.changed) < m.length()
+}
+
+// progress of the current transition: 0 at its start, 1 when settled, slightly above 1 on overshoot.
+func (m *Model) progress() float32 {
+	if m.from.Empty() {
+		return 1
+	}
+	t := min(1, max(0, float32(m.now.Sub(m.changed))/float32(m.length())))
+	if m.phase == Hidden {
+		return 1 - (1-t)*(1-t)*(1-t) // ease-out cubic
+	}
+	return spring(t)
+}
+
+// spring maps t in [0, 1] to the progress of a damped spring that overshoots by about 1.5 %.
+func spring(t float32) float32 {
+	if t >= 1 {
+		return 1
+	}
+	const zeta, omega = 0.8, 24 // damping ratio; rad/s
+	x := float64(t) * openFor.Seconds()
+	damped := omega * math.Sqrt(1-zeta*zeta)
+	sin, cos := math.Sincos(damped * x)
+	return float32(1 - math.Exp(-zeta*omega*x)*(cos+zeta*omega/damped*sin))
+}
+
+// Opacity is the current opacity of everything drawn.
+func (m *Model) Opacity() float32 {
+	var to float32
+	if m.phase != Hidden {
+		to = 1
+	}
+	return m.fromA + (to-m.fromA)*min(1, m.progress())
+}
+
+// target is the settled rect of phase p.
+func (m *Model) target(p Phase, win image.Point, dp func(unit.Dp) int) image.Rectangle {
+	w, h := dp(cardW), dp(cardH)
+	switch {
+	case p == Hidden:
+		return image.Rect((win.X-stripW)/2, 0, (win.X+stripW)/2, stripH)
+	case p == Peeking || !m.player:
+		w, h = dp(peekW), dp(peekH)
+	}
+	return image.Rect((win.X-w)/2, dp(topGap), (win.X+w)/2, dp(topGap)+h)
 }
 
 // Rect is the current animated rect in a window of size win.
 func (m *Model) Rect(win image.Point, dp func(unit.Dp) int) image.Rectangle {
-	var to image.Rectangle
-	switch m.phase {
-	case Hidden:
-		to = image.Rect((win.X-stripW)/2, 0, (win.X+stripW)/2, stripH)
-	case Peeking:
-		w := dp(peekW)
-		to = image.Rect((win.X-w)/2, 0, (win.X+w)/2, dp(peekH))
-	case Card:
-		to = image.Rectangle{Max: win}
-	}
-	t := float32(1)
-	if !m.from.Empty() {
-		t = min(1, max(0, float32(m.now.Sub(m.changed))/float32(animFor)))
-	}
-	e := 1 - (1-t)*(1-t)*(1-t) // ease-out cubic
+	to, e := m.target(m.phase, win, dp), m.progress()
 	l := func(a, b int) int { return a + int(math.Round(float64(float32(b-a)*e))) }
 	m.last = image.Rect(l(m.from.Min.X, to.Min.X), l(m.from.Min.Y, to.Min.Y), l(m.from.Max.X, to.Max.X), l(m.from.Max.Y, to.Max.Y))
 	return m.last
+}
+
+// Input is Rect extended to the top edge, so the pointer can cross topGap without leaving.
+func (m *Model) Input(win image.Point, dp func(unit.Dp) int) image.Rectangle {
+	r := m.Rect(win, dp)
+	r.Min.Y = 0
+	return r
 }
