@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"gioui.org/font"
+	"gioui.org/gesture"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -28,6 +30,7 @@ const (
 	ActPlayPause
 	ActNext
 	ActOpen
+	ActSeek // to View.SeekTo
 )
 
 const radius = unit.Dp(18)
@@ -54,6 +57,8 @@ func mustIcon(data []byte) *widget.Icon {
 // View draws the model and turns clicks into Actions.
 type View struct {
 	prev, play, next, open widget.Clickable
+	bar                    gesture.Click
+	SeekTo                 time.Duration                 // set with ActSeek
 	imgs                   map[image.Image]paint.ImageOp // uploaded images, so a frame doesn't re-upload
 }
 
@@ -86,7 +91,7 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 	switch m.Phase() {
 	case Card:
 		gtx.Constraints = layout.Exact(win)
-		v.card(gtx, th, ms, art, now)
+		v.card(gtx, th, ms, art, now, &act)
 	case Peeking:
 		w := gtx.Dp(peekW)
 		defer op.Offset(image.Pt((win.X-w)/2, 0)).Push(gtx.Ops).Pop()
@@ -96,7 +101,7 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 	return act
 }
 
-func (v *View) card(gtx layout.Context, th *material.Theme, ms media.State, art image.Image, now time.Time) {
+func (v *View) card(gtx layout.Context, th *material.Theme, ms media.State, art image.Image, now time.Time, act *Action) {
 	if ms.Player == "" {
 		layout.Center.Layout(gtx, label(th, "Nothing playing", 16, fgColor, font.Normal))
 		return
@@ -138,9 +143,25 @@ func (v *View) card(gtx layout.Context, th *material.Theme, ms media.State, art 
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(4))
+						// 16 dp tall hit area, 4 dp bar centred in it
+						sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(16))
+						for {
+							e, ok := v.bar.Update(gtx.Source)
+							if !ok {
+								break
+							}
+							if e.Kind == gesture.KindPress {
+								v.SeekTo, *act = seekAt(e.Position.X, sz.X, ms.Track.Length), ActSeek
+							}
+						}
+						area := clip.Rect{Max: sz}.Push(gtx.Ops)
+						v.bar.Add(gtx.Ops)
+						pointer.CursorPointer.Add(gtx.Ops)
+						area.Pop()
+						h := gtx.Dp(4)
+						defer op.Offset(image.Pt(0, (sz.Y-h)/2)).Push(gtx.Ops).Pop()
 						rr := func(w int) clip.Op {
-							return clip.UniformRRect(image.Rectangle{Max: image.Pt(w, sz.Y)}, sz.Y/2).Op(gtx.Ops)
+							return clip.UniformRRect(image.Rectangle{Max: image.Pt(w, h)}, h/2).Op(gtx.Ops)
 						}
 						paint.FillShape(gtx.Ops, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xea, A: 0x40}, rr(sz.X))
 						paint.FillShape(gtx.Ops, fgColor, rr(int(float64(sz.X)*float64(pos)/float64(ms.Track.Length))))
@@ -225,6 +246,14 @@ func button(th *material.Theme, c *widget.Clickable, ic *widget.Icon, desc strin
 	b.Background, b.Color = color.NRGBA{}, fgColor
 	b.Size, b.Inset = 24, layout.UniformInset(6)
 	return b.Layout
+}
+
+// seekAt maps x on a bar w px wide to a position in a track of length l.
+func seekAt(x, w int, l time.Duration) time.Duration {
+	if w <= 0 {
+		return 0
+	}
+	return time.Duration(float64(l) * float64(min(max(x, 0), w)) / float64(w))
 }
 
 func clock(d time.Duration) string {

@@ -186,6 +186,15 @@ func Control(player, method string) error {
 	return conn.Object(player, path).Call(playerIf+"."+method, 0).Err
 }
 
+// SetPosition seeks player to pos in track trackID (MPRIS ignores it for any other track).
+func SetPosition(player, trackID string, pos time.Duration) error {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return err
+	}
+	return conn.Object(player, path).Call(playerIf+".SetPosition", 0, dbus.ObjectPath(trackID), pos.Microseconds()).Err
+}
+
 // FetchArt loads cover art from a file:// or http(s):// URL.
 func FetchArt(ctx context.Context, u string) (image.Image, error) {
 	pu, err := url.Parse(u)

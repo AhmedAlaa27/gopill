@@ -145,6 +145,13 @@ func run() error {
 				control(ms.Player, "PlayPause")
 			case ui.ActNext:
 				control(ms.Player, "Next")
+			case ui.ActSeek:
+				player, id, pos := ms.Player, ms.Track.ID, view.SeekTo
+				go func() {
+					if err := media.SetPosition(player, id, pos); err != nil {
+						log.Println("media:", err)
+					}
+				}()
 			}
 			e.Frame(gtx.Ops)
 		}

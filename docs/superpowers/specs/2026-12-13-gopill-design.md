@@ -156,7 +156,8 @@ the UI loop, which owns all state and calls `w.Invalidate()`.
    - `Position` is not signalled: keep (position, rate, timestamp) and extrapolate while playing.
    - Active player: the one playing; else the most recently active. Ignore `mpris-proxy` style
      entries with no metadata.
-   - Controls: `Previous`, `PlayPause`, `Next` method calls.
+   - Controls: `Previous`, `PlayPause`, `Next` method calls; clicking the progress bar seeks
+     (`SetPosition`, owner request 2026-12-13).
    - Art: `mpris:artUrl` — `file://` read from disk; `https://` (Spotify: `i.scdn.co`) fetched with
      `net/http`, cached in memory for the current track only.
 3. **clipboard** — `xgb` + XFixes: `SelectSelectionInput` on `CLIPBOARD` for owner-change events,
