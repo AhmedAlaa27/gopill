@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/jezek/xgb"
@@ -26,6 +27,11 @@ const (
 )
 
 var timeout = 2 * time.Second // owner that never answers (a var for tests)
+
+var copies atomic.Uint64
+
+// Copies counts the CLIPBOARD changes seen so far, including ones Watch doesn't report (secrets).
+func Copies() uint64 { return copies.Load() }
 
 // priority: image first, then text, best encoding first.
 var targets = []string{"image/png", "UTF8_STRING", "text/plain;charset=utf-8", "STRING"}
@@ -88,6 +94,10 @@ func Watch(ctx context.Context, out chan<- Item) error {
 				return // connection closed
 			}
 			if ev != nil {
+				// Counted here, not after the read: Watch may still be busy with an older copy.
+				if _, ok := ev.(xfixes.SelectionNotifyEvent); ok {
+					copies.Add(1)
+				}
 				w.events <- ev
 			}
 		}
