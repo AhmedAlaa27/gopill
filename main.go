@@ -60,7 +60,7 @@ func run() error {
 		m        = ui.NewModel()
 		view     ui.View
 		ms       media.State          // active player
-		art      image.Image          // ms.Track's cover, nil until loaded
+		art      image.Image          // ms.Track's cover; the previous one until loaded, nil if none
 		clipPNG  []byte               // last copied image, written to disk only if opened
 		events   = make(chan any, 16) // event sources -> UI loop; only the loop touches state
 	)
@@ -157,13 +157,18 @@ func run() error {
 							m.ShowPeek(ui.Peek{Kind: ui.PeekTrack, Title: ev.Track.Title, Detail: ev.Track.Artist}, e.Now)
 						}
 						if u := ev.Track.ArtURL; u != ms.Track.ArtURL {
-							art = nil
-							if u != "" {
+							// The old cover stays until the new one is in: the whole card takes its
+							// colour, so clearing it would flash grey on every track change.
+							if u == "" {
+								art = nil
+							} else {
 								go func() {
-									img, err := media.FetchArt(context.Background(), u)
+									ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+									defer cancel()
+									img, err := media.FetchArt(ctx, u)
 									if err != nil {
 										log.Println("art:", err)
-										return
+										img = nil // no cover rather than the previous track's
 									}
 									send(artLoaded{u, img})
 								}()
@@ -221,7 +226,7 @@ func run() error {
 	}
 }
 
-// artLoaded is cover art fetched for url.
+// artLoaded is cover art fetched for url; img is nil if that failed.
 type artLoaded struct {
 	url string
 	img image.Image
@@ -244,7 +249,7 @@ type shotEvent struct {
 	img  image.Image
 }
 
-// decodeThumb loads a screenshot as a thumbnail 112 px high (2x the 40 dp peek thumbnail plus headroom).
+// decodeThumb loads a screenshot as a thumbnail 112 px high (2x the 28 dp peek thumbnail plus headroom).
 func decodeThumb(path string) (image.Image, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

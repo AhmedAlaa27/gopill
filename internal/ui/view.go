@@ -216,13 +216,7 @@ func (v *View) progress(gtx layout.Context, ms media.State, pos time.Duration, c
 	pointer.CursorPointer.Add(gtx.Ops)
 	area.Pop()
 
-	step := min(1, float32(now.Sub(v.ampAt))/float32(waveEase))
-	v.ampAt = now
-	if ms.Status == media.Playing {
-		v.amp = min(1, v.amp+step)
-	} else {
-		v.amp = max(0, v.amp-step)
-	}
+	v.amp, v.ampAt = ease(v.amp, now.Sub(v.ampAt), ms.Status == media.Playing), now
 	if ms.Status == media.Playing || v.amp > 0 {
 		gtx.Execute(op.InvalidateCmd{}) // the wave moves
 	}
@@ -437,6 +431,16 @@ func button(c *widget.Clickable, ic *widget.Icon, desc string) layout.Widget {
 			return layout.Dimensions{Size: sz}
 		})
 	}
+}
+
+// ease moves the wave amplitude towards 1 (up) or 0 for a frame dt after the last one.
+func ease(amp float32, dt time.Duration, up bool) float32 {
+	dt = min(dt, 20*time.Millisecond) // nothing is drawn while paused: the first frame comes late
+	step := float32(dt) / float32(waveEase)
+	if up {
+		return min(1, amp+step)
+	}
+	return max(0, amp-step)
 }
 
 // seekAt maps x on a bar w px wide to a position in a track of length l.

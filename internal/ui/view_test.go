@@ -109,3 +109,22 @@ func TestTitleLeavesRoomForDetail(t *testing.T) {
 		t.Errorf("alone: %d", got)
 	}
 }
+
+func TestWaveEasesAfterLongIdle(t *testing.T) {
+	amp := ease(0, time.Minute, true) // first frame after a pause: nothing was drawn meanwhile
+	if amp <= 0 || amp > 0.2 {
+		t.Fatalf("first frame jumped to %v", amp)
+	}
+	for range 15 {
+		amp = ease(amp, 16*time.Millisecond, true)
+	}
+	if amp != 1 {
+		t.Fatalf("not up after 15 frames: %v", amp)
+	}
+	for range 15 {
+		amp = ease(amp, 16*time.Millisecond, false)
+	}
+	if amp != 0 {
+		t.Fatalf("not flat after 15 frames: %v", amp)
+	}
+}
