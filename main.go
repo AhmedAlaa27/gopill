@@ -51,6 +51,7 @@ func run() error {
 
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	th.Face = "Noto Sans, Go"
 
 	var (
 		ops      op.Ops
