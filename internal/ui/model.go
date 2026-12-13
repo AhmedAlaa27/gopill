@@ -112,6 +112,14 @@ func (m *Model) ShowPeek(p Peek, now time.Time) {
 	m.setPhase(Peeking, now)
 }
 
+// Dismiss hides the current peek now (after its Open was clicked); the card is unaffected.
+func (m *Model) Dismiss(now time.Time) {
+	if m.phase == Peeking {
+		m.expiry = time.Time{}
+		m.setPhase(Hidden, now)
+	}
+}
+
 // Tick advances time and expires the peek; it reports whether the rect is still animating.
 func (m *Model) Tick(now time.Time) (animating bool) {
 	m.now = now

@@ -21,6 +21,7 @@ import (
 
 	"github.com/AhmedAlaa27/gopill/internal/clip"
 	"github.com/AhmedAlaa27/gopill/internal/media"
+	"github.com/AhmedAlaa27/gopill/internal/open"
 	"github.com/AhmedAlaa27/gopill/internal/shots"
 	"github.com/AhmedAlaa27/gopill/internal/ui"
 	"github.com/AhmedAlaa27/gopill/internal/xwin"
@@ -64,6 +65,7 @@ func run() error {
 		view     ui.View
 		ms       media.State          // active player
 		art      image.Image          // ms.Track's cover, nil until loaded
+		clipPNG  []byte               // last copied image, written to disk only if opened
 		events   = make(chan any, 16) // event sources -> UI loop; only the loop touches state
 	)
 	send := func(ev any) {
@@ -166,9 +168,11 @@ func run() error {
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Detail: filepath.Base(ev.path), Thumb: ev.img, OpenTarget: ev.path}, e.Now)
 					case clip.Item:
 						if p := ui.PreviewText(ev.Text, 60); p != "" {
-							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: p}, e.Now)
+							target, _ := open.TextTarget(ev.Text)
+							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: p, OpenTarget: target}, e.Now)
 						}
 					case clipImage:
+						clipPNG = ev.png
 						m.ShowPeek(ui.Peek{Kind: ui.PeekImage, Title: "Copied image", Thumb: ev.img}, e.Now)
 					case artLoaded:
 						if ev.url == ms.Track.ArtURL {
@@ -195,6 +199,9 @@ func run() error {
 				control(ms.Player, "PlayPause")
 			case ui.ActNext:
 				control(ms.Player, "Next")
+			case ui.ActOpen:
+				openPeek(m.Peek(), clipPNG)
+				m.Dismiss(e.Now)
 			case ui.ActSeek:
 				player, id, pos := ms.Player, ms.Track.ID, view.SeekTo
 				go func() {
@@ -248,6 +255,27 @@ func thumb(img image.Image, h int) image.Image {
 	dst := image.NewRGBA(image.Rect(0, 0, max(1, b.Dx()*h/b.Dy()), h))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
 	return dst
+}
+
+// openPeek opens p's target; a copied image is saved to the cache first.
+func openPeek(p ui.Peek, png []byte) {
+	go func() {
+		target := p.OpenTarget
+		if target == "" && p.Kind == ui.PeekImage {
+			cache, err := os.UserCacheDir()
+			if err != nil {
+				log.Println("open:", err)
+				return
+			}
+			if target, err = open.SaveClipPNG(filepath.Join(cache, "gopill"), png); err != nil {
+				log.Println("open:", err)
+				return
+			}
+		}
+		if err := open.Launch(target); err != nil {
+			log.Println("open:", err)
+		}
+	}()
 }
 
 func control(player, method string) {

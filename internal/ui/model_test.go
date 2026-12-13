@@ -144,3 +144,22 @@ func TestRectEndpoints(t *testing.T) {
 		t.Fatalf("peek: %v", r)
 	}
 }
+
+func TestDismissHidesPeek(t *testing.T) {
+	m := NewModel()
+	m.ShowPeek(Peek{Kind: PeekScreenshot}, at(0))
+	m.Hover(true, at(s))
+	m.Dismiss(at(2 * s))
+	if m.Phase() != Hidden {
+		t.Fatalf("after Dismiss: %v", m.Phase())
+	}
+	m.Hover(false, at(3*s))
+	m.Hover(true, at(4*s))
+	if m.Phase() != Card {
+		t.Fatalf("hover after dismiss: %v", m.Phase())
+	}
+	m.Dismiss(at(5 * s)) // only peeks are dismissed
+	if m.Phase() != Card {
+		t.Fatalf("Dismiss closed the card: %v", m.Phase())
+	}
+}
