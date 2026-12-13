@@ -597,6 +597,12 @@ func (w *Window) nextEvent() (event.Event, bool) {
 		e := *s.frame
 		s.frame = nil
 		s.framePending = true
+		// gopill patch: re-arm Invalidate for the frame being handed out; otherwise an
+		// Invalidate from another goroutine while the app handles it is dropped until some
+		// unrelated event drains the queue.
+		w.invMu.Lock()
+		w.mayInvalidate = w.driver != nil
+		w.invMu.Unlock()
 		return e.FrameEvent, true
 	case s.wakeup:
 		return wakeupEvent{}, true

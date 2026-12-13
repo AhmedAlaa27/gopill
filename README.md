@@ -44,8 +44,9 @@ GNOME's clipboard-indicator extension is no longer needed for copy feedback and 
 - **Don't start it from VS Code's terminal.** Programs launched from VS Code carry the AppArmor
   label `vscode`, and snap Spotify's MPRIS policy only answers unconfined peers: the card stays
   empty. Run it from a normal terminal or the systemd service.
-- **Patched Gio.** `third_party/gio` is Gio v0.10.3 with two edits (32-bit ARGB window, transparent
-  clear) for smooth corners and an invisible hidden state. Each edit is marked `gopill patch:`;
+- **Patched Gio.** `third_party/gio` is Gio v0.10.3 with three edits: a 32-bit ARGB window and a
+  transparent clear (smooth corners, invisible hidden state), and `Invalidate` re-armed per frame
+  (events from other goroutines are never dropped). Each edit is marked `gopill patch:`;
   re-apply them when upgrading Gio.
 - gopill sets `EGL_PLATFORM=x11` for itself (EGL otherwise misdetects the XWayland display and
   crashes); apps it opens don't inherit it.

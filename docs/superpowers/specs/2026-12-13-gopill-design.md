@@ -51,7 +51,7 @@ background clipboard access, so the app is an **X11 client running under XWaylan
 proved all of the following work:
 
 | Need | How (proven) |
-|---|---|
+| --- | --- |
 | Window on top, out of taskbar/Alt+Tab, positioned | Set `_NET_WM_WINDOW_TYPE_DOCK` + `_NET_WM_STATE` {ABOVE, STICKY, SKIP_TASKBAR, SKIP_PAGER}, unmap/map so mutter re-reads them, then `ConfigureWindow` to x=(screenW−winW)/2, y=0. |
 | Smooth rounded corners, invisible hidden state | **Patched Gio** (see below): ARGB 32-bit window + transparent clear. Gio draws an anti-aliased rounded rect with alpha. |
 | Clicks outside the pill fall through | X Shape extension, **input** region only (`SkInput`) = current pill/card rect. |
@@ -61,12 +61,14 @@ proved all of the following work:
 
 ### Gio patch
 
-Gio v0.10.3 has no option for transparent windows. Two edits (~15 lines):
+Gio v0.10.3 has no option for transparent windows. Two edits (~15 lines), plus a third
+(final review, 2026-12-13) so `Invalidate` from other goroutines is never dropped:
 
 - `app/os_x11.go` window creation: `XMatchVisualInfo(depth 32, TrueColor)`; if found, create the
   window with that visual, its own `XCreateColormap`, `border_pixel = 0`, `CWColormap|CWBorderPixel`.
   Falls back to the default visual otherwise.
 - `app/window.go` `frame()`: clear to transparent on Linux (was opaque white).
+- `app/window.go` `nextEvent`: re-arm `mayInvalidate` when a FrameEvent is handed out.
 
 No EGL change needed (Gio already asks for 8-bit alpha on Mesa).
 
@@ -78,7 +80,7 @@ Unlicense OR MIT, so keeping its LICENSE file alongside is enough.
 ## Approaches considered
 
 | | Approach | Trade-off | Verdict |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | A | All Go: Gio UI in an XWayland window, window management via `xgb` | Everything in Go, real systems work; sits beside GNOME rather than inside it; needs a small Gio patch for transparency | **Chosen** |
 | B | Go service + GNOME Shell extension (JS) for the pill | Native look and true Wayland; UI not in Go, shell reloads to iterate | Rejected: defeats the Go-practice goal |
 | C | GTK4 native Wayland | Can't be kept on top or positioned on GNOME | Ruled out |
@@ -90,7 +92,7 @@ and raw X11 drawing (weeks of plumbing).
 
 States of the window (one window, fixed size = largest card; input shape + drawn rect change):
 
-```
+```txt
           hover strip entered                     leave card
  Hidden ────────────────────────▶ Card ──────────────────────▶ Hidden
    │  ▲
@@ -111,7 +113,7 @@ States of the window (one window, fixed size = largest card; input shape + drawn
 
 ### Sketch
 
-```
+```txt
 hidden:      (nothing)                    ← 2 px invisible hover strip
 
 peek:        ( [thumb]  Screenshot saved      [Open] )
@@ -130,7 +132,7 @@ opens the target with the user's default app and hides the peek. Hovering the pe
 button keeps it open (see Peek above).
 
 | Peek | Open target | Button shown? |
-|---|---|---|
+| --- | --- | --- |
 | Screenshot | the screenshot file | always |
 | Copied image | PNG written to `$XDG_CACHE_HOME/gopill/clip-<sha256>.png`, then opened | always |
 | Copied text = `http://` / `https://` URL | the URL (browser) | yes |
