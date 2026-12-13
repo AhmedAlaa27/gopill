@@ -198,6 +198,9 @@ func run() error {
 						if msg != "" {
 							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: msg}, e.Now)
 						}
+						if text == "" && msg == "" && m.Peek().Busy {
+							m.Dismiss(e.Now) // dropped for a newer copy that shows no peek itself
+						}
 					case artLoaded:
 						if ev.url == ms.Track.ArtURL {
 							art = ev.img
@@ -231,7 +234,7 @@ func run() error {
 				if !p.HasImage() {
 					break // replaced since it was drawn
 				}
-				m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Reading text…"}, e.Now)
+				m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Reading text…", Busy: true}, e.Now)
 				go func() {
 					text, err := readImage(p, png)
 					if err != nil {

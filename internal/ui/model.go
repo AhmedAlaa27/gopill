@@ -35,6 +35,7 @@ type Peek struct {
 	Detail     string      // preview text / artist
 	Thumb      image.Image // nil for text/track
 	OpenTarget string      // "" = no Open button; for PeekImage set lazily by main
+	Busy       bool        // work in progress: stays until replaced, dismissed or busyFor is over
 }
 
 // HasImage reports whether p is about an image, so its text can be copied.
@@ -42,6 +43,7 @@ func (p Peek) HasImage() bool { return p.Kind == PeekImage || p.Kind == PeekScre
 
 const (
 	peekFor  = 3 * time.Second
+	busyFor  = 11 * time.Second // just over main's 10 s limit for reading an image
 	mergeFor = time.Second
 	openFor  = 350 * time.Millisecond
 	closeFor = 220 * time.Millisecond
@@ -130,7 +132,7 @@ func (m *Model) Hover(in bool, now time.Time) {
 		if in {
 			m.expiry = time.Time{}
 		} else {
-			m.expiry = now.Add(peekFor)
+			m.expiry = now.Add(m.peekTime())
 		}
 	}
 }
@@ -146,12 +148,20 @@ func (m *Model) ShowPeek(p Peek, now time.Time) {
 	m.peek, m.peekAt = p, now
 	m.expiry = time.Time{}
 	if !m.hover {
-		m.expiry = now.Add(peekFor)
+		m.expiry = now.Add(m.peekTime())
 	}
 	m.setPhase(Peeking, now)
 }
 
-// Dismiss hides the current peek now (after its Open was clicked); the card is unaffected.
+// peekTime is how long the current peek stays once the pointer is off it.
+func (m *Model) peekTime() time.Duration {
+	if m.peek.Busy {
+		return busyFor
+	}
+	return peekFor
+}
+
+// Dismiss hides the current peek now (Open was clicked, or its work was dropped); the card is unaffected.
 func (m *Model) Dismiss(now time.Time) {
 	if m.phase == Peeking {
 		m.expiry = time.Time{}
