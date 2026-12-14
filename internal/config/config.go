@@ -22,14 +22,15 @@ type Config struct {
 	Clipboard   bool   `json:"clipboard"`
 	CopyText    bool   `json:"copyText"`
 	Position    string `json:"position"`
-	OffsetX     int    `json:"offsetX"` // px away from the chosen side, or right of centre
-	OffsetY     int    `json:"offsetY"` // px away from the top or bottom edge
+	OffsetX     int    `json:"offsetX"` // px away from the chosen side, or right of centre; down if halfway down a side
+	OffsetY     int    `json:"offsetY"` // px away from the edge the pill sits at
 }
 
-// MaxX and MaxY are the largest offsets.
-const MaxX, MaxY = 1000, 200
+// MaxX and MaxY are the largest offsets; MaxSide is MaxX for up and down a side.
+const MaxX, MaxSide, MaxY = 1000, 500, 200
 
-var positions = []string{"top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"}
+var positions = []string{"top-left", "top-center", "top-right", "middle-left", "middle-right",
+	"bottom-left", "bottom-center", "bottom-right"}
 
 // Default is everything on, at the top centre.
 func Default() Config {
@@ -46,13 +47,19 @@ func Path() (string, error) {
 	return filepath.Join(dir, "gopill", "config.json"), nil
 }
 
-// XRange is the allowed OffsetX at position: either way from the centre, only inwards from a side.
+// XRange is the allowed OffsetX at position: either way from the middle, only inwards from a corner.
 func XRange(position string) (lo, hi int) {
-	if strings.HasSuffix(position, "-center") {
+	switch {
+	case OnSide(position):
+		return -MaxSide, MaxSide
+	case strings.HasSuffix(position, "-center"):
 		return -MaxX, MaxX
 	}
 	return 0, MaxX
 }
+
+// OnSide reports whether position is halfway down the left or right edge.
+func OnSide(position string) bool { return strings.HasPrefix(position, "middle-") }
 
 // Load reads the settings at path. Missing or unusable values take their default. Without a file
 // that is all of them; if the file can't be read or parsed it is too, with an error.

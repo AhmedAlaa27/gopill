@@ -89,3 +89,14 @@ func TestReadPeek(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaceOnSide(t *testing.T) {
+	for pos, want := range map[string]ui.Place{
+		"middle-left":  {Side: -1, Middle: true},
+		"middle-right": {Side: 1, Middle: true},
+	} {
+		if got := place(config.Config{Position: pos}); got != want {
+			t.Errorf("%s: %+v", pos, got)
+		}
+	}
+}

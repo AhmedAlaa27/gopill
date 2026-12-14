@@ -133,11 +133,14 @@ func (c *Conn) monitor() image.Rectangle {
 	return image.Rect(int(m.X), int(m.Y), int(m.X)+int(m.Width), int(m.Y)+int(m.Height))
 }
 
-// SetInput limits where the window takes the mouse to r; outside it clicks fall through.
+// SetInput limits where the window takes the mouse to rs; outside them clicks fall through.
 // Drawing is untouched: the ARGB window draws its own alpha.
-func (c *Conn) SetInput(r image.Rectangle) {
-	shape.Rectangles(c.x, shape.SoSet, shape.SkInput, xproto.ClipOrderingUnsorted, c.win, 0, 0,
-		[]xproto.Rectangle{{X: int16(r.Min.X), Y: int16(r.Min.Y), Width: uint16(r.Dx()), Height: uint16(r.Dy())}})
+func (c *Conn) SetInput(rs ...image.Rectangle) {
+	var xs []xproto.Rectangle
+	for _, r := range rs {
+		xs = append(xs, xproto.Rectangle{X: int16(r.Min.X), Y: int16(r.Min.Y), Width: uint16(r.Dx()), Height: uint16(r.Dy())})
+	}
+	shape.Rectangles(c.x, shape.SoSet, shape.SkInput, xproto.ClipOrderingUnsorted, c.win, 0, 0, xs)
 }
 
 // Close closes the connection; Hover's channel closes after.

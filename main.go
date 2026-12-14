@@ -76,7 +76,7 @@ func run(path string) error {
 	defer x.Close()
 
 	w := new(app.Window)
-	w.Option(app.Title("gopill"), app.Size(ui.WinW, ui.WinH+pos.Lift), app.Decorated(false))
+	w.Option(app.Title("gopill"), app.Size(pos.Window()), app.Decorated(false))
 
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
@@ -278,7 +278,7 @@ func run(path string) error {
 				gtx.Execute(op.InvalidateCmd{At: exp})
 			}
 			if r := m.Input(e.Size, gtx.Dp); attached && r != shaped {
-				x.SetInput(r)
+				x.SetInput(r, m.Strip(e.Size))
 				shaped = r
 			}
 			switch view.Layout(gtx, th, m, ms, art, e.Now) {
@@ -321,7 +321,8 @@ func run(path string) error {
 
 // place is where cfg puts the pill.
 func place(cfg config.Config) ui.Place {
-	p := ui.Place{Bottom: strings.HasPrefix(cfg.Position, "bottom-"), OffX: cfg.OffsetX, Lift: unit.Dp(cfg.OffsetY)}
+	p := ui.Place{Bottom: strings.HasPrefix(cfg.Position, "bottom-"), Middle: config.OnSide(cfg.Position),
+		OffX: cfg.OffsetX, Lift: unit.Dp(cfg.OffsetY)}
 	switch {
 	case strings.HasSuffix(cfg.Position, "-left"):
 		p.Side = -1

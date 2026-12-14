@@ -86,3 +86,21 @@ func TestSidewaysSliderReachesCentre(t *testing.T) {
 		}
 	}
 }
+
+// Sideways along the top is up or down along a side, so the offset doesn't carry over.
+func TestOffsetStartsOverOnSide(t *testing.T) {
+	c := config.Default()
+	c.OffsetX = 200
+	f := newForm(c)
+	for _, p := range []string{"middle-right", "top-right"} {
+		f.setPosition(p)
+		if got := f.config(); got.OffsetX != 0 || got.Position != p {
+			t.Errorf("%s: %+v", p, got)
+		}
+		f.slideX(1)
+	}
+	c.Position = "middle-left"
+	if got := newForm(c).config(); got != c {
+		t.Errorf("opening changed it: %+v", got)
+	}
+}

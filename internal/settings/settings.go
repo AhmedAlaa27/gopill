@@ -51,7 +51,7 @@ func Run(path string) error {
 		f.status = "Couldn't read the current settings. Saving replaces them."
 	}
 
-	w.Option(app.Title("gopill settings"), app.Size(400, 545), app.MinSize(400, 545))
+	w.Option(app.Title("gopill settings"), app.Size(400, 579), app.MinSize(400, 579))
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
@@ -136,11 +136,12 @@ func newForm(c config.Config) *form {
 
 func (f *form) config() config.Config { return f.cfg }
 
-// setPosition also drops an offset that the new position doesn't allow.
+// setPosition also drops an offset that the new position doesn't allow, or that went the other way.
 func (f *form) setPosition(p string) {
+	turned := config.OnSide(p) != config.OnSide(f.cfg.Position)
 	f.cfg.Position, f.pos.Value = p, p
 	lo, hi := config.XRange(p)
-	if f.cfg.OffsetX < lo || f.cfg.OffsetX > hi {
+	if turned || f.cfg.OffsetX < lo || f.cfg.OffsetX > hi {
 		f.cfg.OffsetX = 0
 	}
 	f.x.Value = float32(f.cfg.OffsetX-lo) / float32(hi-lo)
@@ -205,6 +206,9 @@ func (f *form) layout(gtx layout.Context, th *material.Theme) (save bool) {
 	}
 	positions := func(name, edge string) layout.FlexChild {
 		radio := func(side string) layout.FlexChild {
+			if edge == "middle" && side == "center" {
+				return layout.Flexed(1, layout.Spacer{}.Layout)
+			}
 			label := side
 			if side == "center" {
 				label = "centre"
@@ -231,6 +235,10 @@ func (f *form) layout(gtx layout.Context, th *material.Theme) (save bool) {
 		})
 	}
 
+	along := "Sideways"
+	if config.OnSide(f.cfg.Position) {
+		along = "Up or down"
+	}
 	rows := []layout.FlexChild{heading("Features")}
 	for i := range features {
 		sw := material.Switch(th, &f.on[i], features[i].label)
@@ -238,8 +246,8 @@ func (f *form) layout(gtx layout.Context, th *material.Theme) (save bool) {
 		rows = append(rows, row(material.Label(th, 14, features[i].label).Layout, sw.Layout))
 	}
 	rows = append(rows, heading("Position"),
-		positions("Top", "top"), positions("Bottom", "bottom"),
-		slider("Sideways", &f.x, f.cfg.OffsetX), slider("From the edge", &f.y, f.cfg.OffsetY),
+		positions("Top", "top"), positions("Middle", "middle"), positions("Bottom", "bottom"),
+		slider(along, &f.x, f.cfg.OffsetX), slider("From the edge", &f.y, f.cfg.OffsetY),
 		layout.Rigid(layout.Spacer{Height: 12}.Layout),
 		row(material.Label(th, 13, f.status).Layout, material.Button(th, &f.save, "Save").Layout))
 	layout.UniformInset(unit.Dp(20)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {

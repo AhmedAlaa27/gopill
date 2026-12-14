@@ -277,7 +277,7 @@ func (m *Model) target(p Phase, win image.Point, dp func(unit.Dp) int) image.Rec
 	w, h := dp(cardW), dp(cardH)
 	switch {
 	case p == Hidden:
-		return m.Place.rect(win, stripW, stripH, 0, 0)
+		return m.Place.strip(win)
 	case p == Peeking || !m.player:
 		w, h = dp(peekW), dp(peekH)
 	}
@@ -291,6 +291,10 @@ func (m *Model) Rect(win image.Point, dp func(unit.Dp) int) image.Rectangle {
 	m.last = image.Rect(l(m.from.Min.X, to.Min.X), l(m.from.Min.Y, to.Min.Y), l(m.from.Max.X, to.Max.X), l(m.from.Max.Y, to.Max.Y))
 	return m.last
 }
+
+// Strip is where hovering opens the pill. It takes the mouse at all times: it can reach past Input,
+// and a pill that closed there would open again at once.
+func (m *Model) Strip(win image.Point) image.Rectangle { return m.Place.strip(win) }
 
 // Input is Rect extended to the screen edge, so the pointer can cross edgeGap without leaving.
 func (m *Model) Input(win image.Point, dp func(unit.Dp) int) image.Rectangle {

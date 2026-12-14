@@ -76,11 +76,11 @@ ignored until it is fixed (see `journalctl --user -u gopill`).
 - GNOME also copies each screenshot. With `screenshots` off and `clipboard` on, gopill still watches
   the screenshot folder, only to keep those copies from popping up; it doesn't open the files.
 - `clock` is the time shown on hover when nothing plays. `copyText` is the Copy text button.
-- `position`: `top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center` or
-  `bottom-right`.
-- `offsetX` moves the pill away from its side by 0 to 1000 px. At the centre it goes from -1000
-  (left) to 1000 (right).
-- `offsetY` moves the pill 0 to 200 px away from the top or bottom edge. The edge itself still opens it.
+- `position`: `top-left`, `top-center`, `top-right`, `middle-left`, `middle-right`, `bottom-left`,
+  `bottom-center` or `bottom-right`. The middle ones are halfway down the side of the screen.
+- `offsetX` moves the pill along its edge. From a corner: 0 to 1000 px inwards. From the centre:
+  -1000 (left) to 1000 (right). From the middle of a side: -500 (up) to 500 (down).
+- `offsetY` moves the pill 0 to 200 px away from its edge. The edge itself still opens it.
 - After plugging a monitor in or out, restart gopill: `systemctl --user restart gopill`.
 
 ## Notes

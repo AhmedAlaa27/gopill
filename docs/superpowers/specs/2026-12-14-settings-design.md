@@ -110,6 +110,14 @@ Built in two steps, each usable alone:
 - **Changes apply on Save**, not while a slider moves, since each one restarts the pill. A restart
   drops any pop-up on screen, including a waiting "Battery critical".
 
+## Added after first use (2026-12-14)
+
+- **Middle of the left and right edges**, at the owner's request: `middle-left` and `middle-right`.
+  The hover strip is upright there and the pill opens inwards. `offsetX` then moves it up (negative)
+  or down, at most 500 px, and `offsetY` is still the distance from the edge. Switching between a
+  side and the top or bottom sets `offsetX` back to 0, since it changes direction.
+- **One settings window.** Opening settings again brings the open window to the front.
+
 ## Left to the builder
 
 Names, package layout, exact look of the settings window, how the file is watched, and how the
