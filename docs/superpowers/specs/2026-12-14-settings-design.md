@@ -36,7 +36,8 @@ Built in two steps, each usable alone:
 ```
 
 - **Off means not running.** With copies off, the clipboard is never read. With screenshots off, the
-  folder is not watched. Battery and Bluetooth share one watcher: it stops only when both are off.
+  folder is not watched, unless copies are on: GNOME copies every screenshot, so the folder then
+  tells which copied images to leave out (owner's decision after the review). Battery and Bluetooth share one watcher: it stops only when both are off.
 - **Six positions plus two offsets.** At the bottom, the pill and card open upward.
 - **Save applies at once.** The running pill notices the file change and restarts itself.
 - **Opens from** the app menu ("gopill settings"), a right-click on the pill, or `gopill -settings`.

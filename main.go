@@ -134,13 +134,17 @@ func run(path string) error {
 			}
 		}()
 	}
-	if cfg.Screenshots {
+	if cfg.Screenshots || cfg.Clipboard { // for the clipboard, to know which images are screenshots
 		go func() {
 			home, _ := os.UserHomeDir()
 			ud, _ := os.ReadFile(filepath.Join(home, ".config", "user-dirs.dirs"))
 			ch := make(chan string)
 			go func() {
 				for p := range ch {
+					if !cfg.Screenshots {
+						send(shotSkipped{})
+						continue
+					}
 					img, err := decodeThumb(p)
 					if err != nil {
 						log.Println("screenshot:", err) // still peek, without a thumbnail
@@ -239,6 +243,8 @@ func run(path string) error {
 						}
 					case shotEvent:
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Thumb: ev.img, OpenTarget: ev.path}, e.Now)
+					case shotSkipped:
+						m.SkipScreenshot(e.Now)
 					case clipText:
 						if ev.preview != "" {
 							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: ev.preview, OpenTarget: ev.target}, e.Now)
@@ -469,6 +475,9 @@ func hwPeek(ev hw.Event) ui.Peek {
 	}
 	return p
 }
+
+// shotSkipped is a new screenshot while screenshot pop-ups are off.
+type shotSkipped struct{}
 
 // readDone is the text read from an image; copies is clip.Copies() when it was asked for.
 type readDone struct {

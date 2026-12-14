@@ -73,7 +73,8 @@ type Model struct {
 	player  bool  // something to show in the card
 	peek    Peek
 	peekAt  time.Time
-	held    *Peek // the Hold peek not seen yet, on screen or covered
+	skipAt  time.Time // last SkipScreenshot
+	held    *Peek     // the Hold peek not seen yet, on screen or covered
 	hover   bool
 	expiry  time.Time // zero while paused or not peeking
 	now     time.Time // last Tick
@@ -153,12 +154,23 @@ func (m *Model) Hover(in bool, now time.Time) {
 	}
 }
 
+// SkipScreenshot hides a new screenshot's clipboard half, already showing or still to come.
+func (m *Model) SkipScreenshot(now time.Time) {
+	m.skipAt = now
+	if m.peek.Kind == PeekImage && now.Sub(m.peekAt) <= mergeFor {
+		m.Dismiss(now)
+	}
+}
+
 // ShowPeek shows p unless the card is open or p is the clipboard half of a screenshot.
 func (m *Model) ShowPeek(p Peek, now time.Time) {
 	if p.Hold {
 		m.held = &p
 	}
 	if m.phase == Card {
+		return
+	}
+	if p.Kind == PeekImage && now.Sub(m.skipAt) <= mergeFor {
 		return
 	}
 	if m.phase == Peeking && m.peek.Kind == PeekScreenshot && p.Kind == PeekImage && now.Sub(m.peekAt) <= mergeFor {
