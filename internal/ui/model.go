@@ -36,6 +36,7 @@ type Peek struct {
 	Thumb      image.Image // nil for text/track
 	OpenTarget string      // "" = no Open button; for PeekImage set lazily by main
 	Busy       bool        // work in progress: stays until replaced, dismissed or busyFor is over
+	Hold       bool        // stays until hovered or released, and returns after anything that covers it
 }
 
 // HasImage reports whether p is about an image, so its text can be copied.
@@ -64,6 +65,7 @@ type Model struct {
 	player  bool  // something to show in the card
 	peek    Peek
 	peekAt  time.Time
+	held    *Peek // the Hold peek not seen yet, on screen or covered
 	hover   bool
 	expiry  time.Time // zero while paused or not peeking
 	now     time.Time // last Tick
@@ -126,9 +128,12 @@ func (m *Model) Hover(in bool, now time.Time) {
 		}
 	case Card:
 		if !in {
-			m.setPhase(Hidden, now)
+			m.rest(now)
 		}
 	case Peeking:
+		if m.peek.Hold { // seen: from here on a normal peek
+			m.peek.Hold, m.held = false, nil
+		}
 		if in {
 			m.expiry = time.Time{}
 		} else {
@@ -139,6 +144,9 @@ func (m *Model) Hover(in bool, now time.Time) {
 
 // ShowPeek shows p unless the card is open or p is the clipboard half of a screenshot.
 func (m *Model) ShowPeek(p Peek, now time.Time) {
+	if p.Hold {
+		m.held = &p
+	}
 	if m.phase == Card {
 		return
 	}
@@ -147,7 +155,7 @@ func (m *Model) ShowPeek(p Peek, now time.Time) {
 	}
 	m.peek, m.peekAt = p, now
 	m.expiry = time.Time{}
-	if !m.hover {
+	if !m.hover && !p.Hold {
 		m.expiry = now.Add(m.peekTime())
 	}
 	m.setPhase(Peeking, now)
@@ -164,17 +172,34 @@ func (m *Model) peekTime() time.Duration {
 // Dismiss hides the current peek now (Open was clicked, or its work was dropped); the card is unaffected.
 func (m *Model) Dismiss(now time.Time) {
 	if m.phase == Peeking {
-		m.expiry = time.Time{}
+		m.rest(now)
+	}
+}
+
+// Release drops the waiting Hold peek, hiding it if it is on screen.
+func (m *Model) Release(now time.Time) {
+	m.held = nil
+	if m.phase == Peeking && m.peek.Hold {
 		m.setPhase(Hidden, now)
 	}
+}
+
+// rest is where a finished peek or a closing card goes: the waiting Hold peek, else Hidden.
+func (m *Model) rest(now time.Time) {
+	m.expiry = time.Time{}
+	if m.held == nil {
+		m.setPhase(Hidden, now)
+		return
+	}
+	m.peek, m.peekAt = *m.held, now
+	m.setPhase(Peeking, now)
 }
 
 // Tick advances time and expires the peek; it reports whether the rect is still animating.
 func (m *Model) Tick(now time.Time) (animating bool) {
 	m.now = now
 	if m.phase == Peeking && !m.expiry.IsZero() && !now.Before(m.expiry) {
-		m.expiry = time.Time{}
-		m.setPhase(Hidden, now)
+		m.rest(now)
 	}
 	return m.animating()
 }
