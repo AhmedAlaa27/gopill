@@ -68,6 +68,12 @@ var (
 	icCopy  = mustIcon(icons.ContentContentCopy)
 	icImage = mustIcon(icons.ImageImage)
 	icShot  = mustIcon(icons.ImagePhotoCamera)
+
+	icCharger   = mustIcon(icons.ImageFlashOn)
+	icBattery   = mustIcon(icons.DeviceBatteryStd)
+	icCritical  = mustIcon(icons.DeviceBatteryAlert)
+	icBluetooth = mustIcon(icons.DeviceBluetooth)
+	icHeadset   = mustIcon(icons.HardwareHeadset)
 )
 
 func mustIcon(data []byte) *widget.Icon {
@@ -265,6 +271,16 @@ func (v *View) peek(gtx layout.Context, th *material.Theme, p Peek, ms media.Sta
 		ic, col = icImage, color.NRGBA{R: 0x3b, G: 0x8b, B: 0xff, A: 0xff}
 	case PeekScreenshot:
 		ic, col = icShot, color.NRGBA{R: 0x35, G: 0xc7, B: 0x59, A: 0xff}
+	case PeekCharger:
+		ic, col = icCharger, color.NRGBA{R: 0x35, G: 0xc7, B: 0x59, A: 0xff}
+	case PeekBattery:
+		ic, col = icBattery, color.NRGBA{R: 0xf5, G: 0xa5, B: 0x24, A: 0xff}
+	case PeekCritical:
+		ic, col = icCritical, color.NRGBA{R: 0xff, G: 0x45, B: 0x3a, A: 0xff}
+	case PeekBluetooth:
+		ic, col = icBluetooth, color.NRGBA{R: 0x3b, G: 0x8b, B: 0xff, A: 0xff}
+	case PeekHeadset:
+		ic, col = icHeadset, color.NRGBA{R: 0x3b, G: 0x8b, B: 0xff, A: 0xff}
 	}
 	for _, to := range []float32{0.35, 0.6} { // two, for a softer end
 		glow := darken(col, glowL)

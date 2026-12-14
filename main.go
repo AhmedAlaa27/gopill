@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/AhmedAlaa27/gopill/internal/clip"
+	"github.com/AhmedAlaa27/gopill/internal/hw"
 	"github.com/AhmedAlaa27/gopill/internal/media"
 	"github.com/AhmedAlaa27/gopill/internal/ocr"
 	"github.com/AhmedAlaa27/gopill/internal/open"
@@ -88,6 +90,18 @@ func run() error {
 		for {
 			log.Println("media:", media.Watch(context.Background(), ch))
 			time.Sleep(5 * time.Second) // ponytail: fixed retry; session bus restarts are rare
+		}
+	}()
+	go func() {
+		ch := make(chan hw.Event)
+		go func() {
+			for ev := range ch {
+				send(ev)
+			}
+		}()
+		for {
+			log.Println("battery, bluetooth:", hw.Watch(context.Background(), ch))
+			time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
 		}
 	}()
 	go func() {
@@ -181,6 +195,11 @@ func run() error {
 						}
 						ms = ev
 						m.SetPlayer(ms.Player != "", e.Now)
+					case hw.Event:
+						if ev.Kind == hw.PluggedIn {
+							m.Release(e.Now) // a waiting "Battery critical" is over
+						}
+						m.ShowPeek(hwPeek(ev), e.Now)
 					case shotEvent:
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Thumb: ev.img, OpenTarget: ev.path}, e.Now)
 					case clipText:
@@ -310,6 +329,38 @@ func openPeek(p ui.Peek, png []byte) {
 			log.Println("open:", err)
 		}
 	}()
+}
+
+// hwPeek is what to show for a battery or Bluetooth change.
+func hwPeek(ev hw.Event) ui.Peek {
+	p := ui.Peek{Kind: ui.PeekBattery, Title: ui.PreviewText(ev.Name, 60)}
+	if ev.Percent >= 0 {
+		p.Detail = strconv.Itoa(ev.Percent) + "%"
+	}
+	switch ev.Kind {
+	case hw.PluggedIn:
+		p.Kind, p.Title = ui.PeekCharger, "Charging"
+		if ev.Percent == 100 {
+			p.Title = "Plugged in"
+		}
+	case hw.Unplugged:
+		p.Title = "On battery"
+	case hw.Low:
+		p.Title = "Battery low"
+	case hw.Critical:
+		p.Kind, p.Title, p.Hold = ui.PeekCritical, "Battery critical", true
+	case hw.Connected, hw.Disconnected:
+		p.Kind = ui.PeekBluetooth
+		if ev.Audio {
+			p.Kind = ui.PeekHeadset
+		}
+		if ev.Kind == hw.Disconnected {
+			p.Detail = "Disconnected"
+		} else if p.Detail == "" {
+			p.Detail = "Connected"
+		}
+	}
+	return p
 }
 
 // readDone is the text read from an image; copies is clip.Copies() when it was asked for.

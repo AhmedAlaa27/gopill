@@ -26,6 +26,11 @@ const (
 	PeekText
 	PeekImage
 	PeekScreenshot
+	PeekCharger
+	PeekBattery
+	PeekCritical
+	PeekBluetooth
+	PeekHeadset
 )
 
 // Peek is a short pop-up.

@@ -8,6 +8,9 @@ A hidden pill at the top centre of the screen for GNOME, written in Go. Loosely 
   (Spotify included).
 - **Pop-ups:** a small pill drops down for ~3 s when the track changes, when you copy text or an
   image, and when you take a screenshot. Hovering it keeps it open.
+- **Battery and Bluetooth:** pop-ups for charger in and out, low battery, and Bluetooth devices
+  connecting (with their battery level, if they report one) or disconnecting. Critical battery
+  stays until you hover it or plug in. Phones are left out: they reconnect by themselves.
 - **Open:** screenshots, copied images, copied URLs and copied paths to existing files get an
   Open button (default app via `xdg-open`). Scripts, executables and `.desktop` files never do.
 - **Copy text:** screenshots and copied images get a Copy text button that puts the text in them
