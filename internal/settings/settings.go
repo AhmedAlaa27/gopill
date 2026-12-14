@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"net"
+	"os"
+	"sync/atomic"
 
 	"gioui.org/app"
 	"gioui.org/font"
 	"gioui.org/font/gofont"
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/paint"
@@ -22,8 +26,15 @@ import (
 
 var trackColor = color.NRGBA{R: 0x4a, G: 0x47, B: 0x44, A: 0xff}
 
-// Run shows the settings at path until the window is closed.
+// Run shows the settings at path until the window is closed. If they are open already, it brings
+// that window to the front instead.
 func Run(path string) error {
+	w := new(app.Window)
+	var raise atomic.Bool
+	if !first(fmt.Sprintf("@gopill-settings-%d", os.Getuid()), func() { raise.Store(true); w.Invalidate() }) {
+		return nil
+	}
+
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
 	th.Face = "Noto Sans, Go"
@@ -40,7 +51,6 @@ func Run(path string) error {
 		f.status = "Couldn't read the current settings. Saving replaces them."
 	}
 
-	w := new(app.Window)
 	w.Option(app.Title("gopill settings"), app.Size(400, 545), app.MinSize(400, 545))
 	var ops op.Ops
 	for {
@@ -48,6 +58,9 @@ func Run(path string) error {
 		case app.DestroyEvent:
 			return e.Err
 		case app.FrameEvent:
+			if raise.Swap(false) {
+				w.Perform(system.ActionRaise)
+			}
 			gtx := app.NewContext(&ops, e)
 			paint.Fill(gtx.Ops, th.Bg)
 			if f.layout(gtx, th) {
@@ -60,6 +73,31 @@ func Run(path string) error {
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+// first reports whether no other process holds the Unix socket name. If one does, its again is called;
+// else this process holds name until it ends.
+func first(name string, again func()) bool {
+	l, err := net.Listen("unix", name)
+	if err == nil {
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				c.Close()
+				again()
+			}
+		}()
+		return true
+	}
+	c, err := net.Dial("unix", name)
+	if err != nil {
+		return true // can't tell: better two windows than none
+	}
+	c.Close()
+	return false
 }
 
 // features are the switches, in the order shown.
