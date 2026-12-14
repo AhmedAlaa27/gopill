@@ -50,7 +50,7 @@ GNOME's clipboard-indicator extension is no longer needed for copy feedback and 
 
 ## Settings
 
-Open **gopill settings** from the app menu, or run `gopill -settings`. Changes apply when you click
+Right-click the pill, open **gopill settings** from the app menu, or run `gopill -settings`. Changes apply when you click
 Save; that restarts the pill, so a pop-up on screen goes away.
 
 The settings are in `~/.config/gopill/config.json`, which you can also edit by hand. Without the file everything is on and the pill sits at the top

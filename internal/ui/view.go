@@ -13,6 +13,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/gesture"
+	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -37,7 +38,8 @@ const (
 	ActNext
 	ActOpen
 	ActCopyText
-	ActSeek // to View.SeekTo
+	ActSeek     // to View.SeekTo
+	ActSettings // right click
 )
 
 const (
@@ -87,6 +89,7 @@ func mustIcon(data []byte) *widget.Icon {
 // View draws the model and turns clicks into Actions.
 type View struct {
 	prev, play, next, open, copyText widget.Clickable
+	menu                             bool // only its address is used: the target of right clicks
 
 	CopyText bool // offer Copy text on peeks with an image
 	bar      gesture.Click
@@ -117,6 +120,15 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 	case v.copyText.Clicked(gtx):
 		act = ActCopyText
 	}
+	for {
+		e, ok := gtx.Event(pointer.Filter{Target: &v.menu, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := e.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
+			act = ActSettings
+		}
+	}
 
 	a := m.Opacity()
 	if a == 0 {
@@ -128,6 +140,7 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 	rad := min(gtx.Dp(radius), r.Dy()/2, r.Dx()/2)
 	shadow(gtx, r, rad)
 	defer clip.UniformRRect(r, rad).Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &v.menu)
 
 	// Content is laid out at its final place and size and revealed by the growing clip: no reflow.
 	// Its background reaches past that size, for the spring's overshoot.

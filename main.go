@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -297,6 +298,8 @@ func run(path string) error {
 					}
 					send(readDone{copies, text, err})
 				}()
+			case ui.ActSettings:
+				go openSettings()
 			case ui.ActSeek:
 				player, id, pos := ms.Player, ms.Track.ID, view.SeekTo
 				go func() {
@@ -421,6 +424,18 @@ func openPeek(p ui.Peek, png []byte) {
 			log.Println("open:", err)
 		}
 	}()
+}
+
+// openSettings starts the settings window. setsid makes it independent: saving there restarts this
+// process, which would then never learn that a child of its own had ended.
+func openSettings() {
+	exe, err := os.Executable()
+	if err == nil {
+		err = exec.Command("setsid", "--fork", exe, "-settings").Run()
+	}
+	if err != nil {
+		log.Println("settings:", err)
+	}
 }
 
 // hwPeek is what to show for a battery or Bluetooth change.
