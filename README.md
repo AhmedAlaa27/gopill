@@ -37,6 +37,7 @@ Tests: `go test -tags nowayland ./...`
 ```bash
 install -Dm755 gopill ~/.local/bin/gopill
 install -Dm644 deploy/gopill.service ~/.config/systemd/user/gopill.service
+install -Dm644 deploy/gopill-settings.desktop ~/.local/share/applications/gopill-settings.desktop
 systemctl --user daemon-reload
 systemctl --user enable --now gopill
 ```
@@ -49,7 +50,10 @@ GNOME's clipboard-indicator extension is no longer needed for copy feedback and 
 
 ## Settings
 
-`~/.config/gopill/config.json`. Without the file everything is on and the pill sits at the top
+Open **gopill settings** from the app menu, or run `gopill -settings`. Changes apply when you click
+Save; that restarts the pill, so a pop-up on screen goes away.
+
+The settings are in `~/.config/gopill/config.json`, which you can also edit by hand. Without the file everything is on and the pill sits at the top
 centre of the primary monitor. Saving the file applies it at once; a file with a mistake in it is
 ignored until it is fixed (see `journalctl --user -u gopill`).
 

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=gopill settings
+Comment=Choose what gopill shows and where it sits
+Exec=gopill -settings
+Icon=preferences-system
+Categories=Settings;

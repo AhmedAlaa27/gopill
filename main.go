@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"image"
 	"io"
 	"log"
@@ -28,6 +29,7 @@ import (
 	"github.com/AhmedAlaa27/gopill/internal/ocr"
 	"github.com/AhmedAlaa27/gopill/internal/open"
 	"github.com/AhmedAlaa27/gopill/internal/pic"
+	"github.com/AhmedAlaa27/gopill/internal/settings"
 	"github.com/AhmedAlaa27/gopill/internal/shots"
 	"github.com/AhmedAlaa27/gopill/internal/ui"
 	"github.com/AhmedAlaa27/gopill/internal/xwin"
@@ -39,8 +41,18 @@ type hoverEvent bool
 func main() {
 	// EGL misdetects the Xlib display as Wayland when WAYLAND_DISPLAY is set and crashes.
 	os.Setenv("EGL_PLATFORM", "x11")
+	edit := flag.Bool("settings", false, "open the settings window")
+	flag.Parse()
+	path, err := config.Path()
+	if err != nil {
+		log.Fatal(err)
+	}
+	show := run
+	if *edit {
+		show = settings.Run
+	}
 	go func() {
-		if err := run(); err != nil {
+		if err := show(path); err != nil {
 			log.Fatal(err)
 		}
 		os.Exit(0)
@@ -48,11 +60,8 @@ func main() {
 	app.Main()
 }
 
-func run() error {
-	path, err := config.Path()
-	if err != nil {
-		return err
-	}
+// run shows the pill with the settings at path.
+func run(path string) error {
 	cfg, err := config.Load(path)
 	if err != nil {
 		log.Println("settings:", err)
