@@ -5,7 +5,7 @@ A hidden pill at the top centre of the screen for GNOME, written in Go. Loosely 
 
 - **Now playing:** hover the top-centre edge to open a card with cover art, title, artist and a
   progress bar (click it to seek), plus previous / play-pause / next. Works with any MPRIS player
-  (Spotify included).
+  (Spotify included). With no player, it shows the time and date.
 - **Pop-ups:** a small pill drops down for ~3 s when the track changes, when you copy text or an
   image, and when you take a screenshot. Hovering it keeps it open.
 - **Battery and Bluetooth:** pop-ups for charger in and out, low battery, and Bluetooth devices

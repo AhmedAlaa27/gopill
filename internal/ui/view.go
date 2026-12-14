@@ -150,7 +150,14 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 
 func (v *View) card(gtx layout.Context, th *material.Theme, ms media.State, art image.Image, now time.Time, act *Action) {
 	if ms.Player == "" {
-		layout.Center.Layout(gtx, label(th, "Nothing playing", 14, fgColor, font.Normal))
+		tm, date := timeAndDate(now)
+		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+				layout.Rigid(label(th, tm, 14, fgColor, font.Bold)),
+				layout.Rigid(label(th, " · "+date, 14, dimColor, font.Normal)),
+			)
+		})
+		gtx.Execute(op.InvalidateCmd{At: now.Truncate(time.Minute).Add(time.Minute)})
 		return
 	}
 	col := v.colour(art)
@@ -479,6 +486,11 @@ func seekAt(x, w int, l time.Duration) time.Duration {
 		return 0
 	}
 	return time.Duration(float64(l) * float64(min(max(x, 0), w)) / float64(w))
+}
+
+// timeAndDate is what the card shows without a player, e.g. "2:32 PM" and "Monday, 14 December".
+func timeAndDate(now time.Time) (tm, date string) {
+	return now.Format("3:04 PM"), now.Format("Monday, 2 January")
 }
 
 func clock(d time.Duration) string {
