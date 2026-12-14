@@ -21,6 +21,7 @@ const (
 	Critical
 	Connected
 	Disconnected
+	Recovered // no longer critical, though the charger didn't go in since: charged while suspended
 )
 
 // Event is one change. Percent is -1 when unknown; Name and Audio are set for Bluetooth only.
@@ -67,7 +68,7 @@ func Watch(ctx context.Context, out chan<- Event) error {
 	conn.Signal(sigs)
 
 	pow, known := readPower(ctx, conn)
-	devices := map[dbus.ObjectPath]Event{} // last event per device: a level is announced once
+	noLevel := map[dbus.ObjectPath]bool{} // connected devices announced without a battery level
 	for {
 		var sig *dbus.Signal
 		select {
@@ -79,15 +80,19 @@ func Watch(ctx context.Context, out chan<- Event) error {
 			}
 		}
 		var evs []Event
-		if dev, ok := deviceOf(sig); ok {
-			if ev, ok := readDevice(ctx, conn, dev); ok && ev != devices[dev] {
-				devices[dev] = ev
+		if dev, level, ok := deviceOf(sig); ok {
+			if level && !noLevel[dev] {
+				continue // not news: the level was shown, or the device connected long ago
+			}
+			ev, ok := readDevice(ctx, conn, dev)
+			noLevel[dev] = ok && ev.Kind == Connected && ev.Percent < 0
+			if ok {
 				evs = append(evs, ev)
 			}
 		} else if sig.Path == upowerPath || sig.Path == displayPath || sig.Name == "org.freedesktop.DBus.NameOwnerChanged" {
 			if p, ok := readPower(ctx, conn); ok {
 				if known {
-					evs = pow.changes(p)
+					p, evs = pow.next(p)
 				}
 				pow, known = p, true
 			}
@@ -106,28 +111,36 @@ func Watch(ctx context.Context, out chan<- Event) error {
 type power struct {
 	onBattery, present bool
 	percent, warning   int
+	alarm              bool // Critical was sent and nothing has ended it yet
 }
 
-// changes lists what happened between readings p and q.
-func (p power) changes(q power) (evs []Event) {
+// next returns q, the reading after p, with its alarm set, and what happened in between.
+func (p power) next(q power) (_ power, evs []Event) {
 	if !p.present || !q.present {
-		return nil
+		return q, nil
 	}
+	q.alarm = p.alarm
 	if q.onBattery != p.onBattery {
 		k := PluggedIn
 		if q.onBattery {
 			k = Unplugged
+		} else {
+			q.alarm = false
 		}
 		evs = append(evs, Event{Kind: k, Percent: q.percent})
 	}
 	if q.warning > p.warning {
 		k := Low
 		if q.warning == 2 {
-			k = Critical
+			k, q.alarm = Critical, true
 		}
 		evs = append(evs, Event{Kind: k, Percent: q.percent})
 	}
-	return evs
+	if q.alarm && q.warning < 2 {
+		q.alarm = false
+		evs = append(evs, Event{Kind: Recovered, Percent: q.percent})
+	}
+	return q, evs
 }
 
 func readPower(ctx context.Context, conn *dbus.Conn) (p power, ok bool) {
@@ -152,28 +165,27 @@ func readPower(ctx context.Context, conn *dbus.Conn) (p power, ok bool) {
 	return p, true
 }
 
-// deviceOf is the Bluetooth device whose connection changed or whose battery level appeared.
-func deviceOf(sig *dbus.Signal) (dbus.ObjectPath, bool) {
+// deviceOf is the Bluetooth device whose connection changed or, if level, whose battery level appeared.
+func deviceOf(sig *dbus.Signal) (dev dbus.ObjectPath, level, ok bool) {
 	switch sig.Name {
 	case propsIf + ".PropertiesChanged":
 		var iface string
 		var changed map[string]dbus.Variant
 		var invalidated []string
 		if dbus.Store(sig.Body, &iface, &changed, &invalidated) != nil || iface != deviceIf {
-			return "", false
+			return "", false, false
 		}
-		_, ok := changed["Connected"]
-		return sig.Path, ok
+		_, ok = changed["Connected"]
+		return sig.Path, false, ok
 	case managerIf + ".InterfacesAdded":
-		var path dbus.ObjectPath
 		var added map[string]map[string]dbus.Variant
-		if dbus.Store(sig.Body, &path, &added) != nil {
-			return "", false
+		if dbus.Store(sig.Body, &dev, &added) != nil {
+			return "", false, false
 		}
-		_, ok := added[batteryIf]
-		return path, ok
+		_, ok = added[batteryIf]
+		return dev, true, ok
 	}
-	return "", false
+	return "", false, false
 }
 
 // readDevice is a device's current state as an Event; false if it is gone or a phone.
@@ -202,6 +214,7 @@ func readDevice(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) (Eve
 func getAll(ctx context.Context, conn *dbus.Conn, dest string, path dbus.ObjectPath, iface string) (props map[string]dbus.Variant, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second) // a hung service must not block the other one
 	defer cancel()
-	err = conn.Object(dest, path).CallWithContext(ctx, propsIf+".GetAll", 0, iface).Store(&props)
+	// NoAutoStart: a service the user stopped stays stopped.
+	err = conn.Object(dest, path).CallWithContext(ctx, propsIf+".GetAll", dbus.FlagNoAutoStart, iface).Store(&props)
 	return props, err
 }

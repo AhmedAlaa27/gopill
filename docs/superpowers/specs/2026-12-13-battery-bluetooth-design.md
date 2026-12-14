@@ -19,8 +19,9 @@ easy to miss. Second of the three features the owner chose.
  (headset)  WH-1000XM4 · Disconnected
 ```
 
-- Critical stays until it is hovered or the charger goes in. If another pop-up or the card covers
-  it, it comes back afterwards. All others follow the normal 3 s rule.
+- Critical stays until it is hovered, the charger goes in, or the battery is no longer critical
+  (charged while suspended). If another pop-up or the card covers it, it comes back afterwards.
+  All others follow the normal 3 s rule.
 - Low and critical come from UPower's own warning level (20 % and 5 % on the target machine).
 - Bluetooth pop-ups for every device except phones, which reconnect by themselves.
 - The level is shown only if the device reports one; otherwise "Connected".
@@ -36,6 +37,7 @@ easy to miss. Second of the three features the owner chose.
 
 - Polling, or redrawing while a critical pop-up waits on screen.
 - Announcing the same warning again at every percent.
+- Starting UPower or BlueZ: if the user stopped one, it stays stopped.
 
 ## Approaches
 

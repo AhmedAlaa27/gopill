@@ -196,10 +196,12 @@ func run() error {
 						ms = ev
 						m.SetPlayer(ms.Player != "", e.Now)
 					case hw.Event:
-						if ev.Kind == hw.PluggedIn {
+						if ev.Kind == hw.PluggedIn || ev.Kind == hw.Recovered {
 							m.Release(e.Now) // a waiting "Battery critical" is over
 						}
-						m.ShowPeek(hwPeek(ev), e.Now)
+						if ev.Kind != hw.Recovered {
+							m.ShowPeek(hwPeek(ev), e.Now)
+						}
 					case shotEvent:
 						m.ShowPeek(ui.Peek{Kind: ui.PeekScreenshot, Title: "Screenshot", Thumb: ev.img, OpenTarget: ev.path}, e.Now)
 					case clipText:
