@@ -73,6 +73,8 @@ ignored until it is fixed (see `journalctl --user -u gopill`).
 ```
 
 - A feature that is off doesn't run: with `clipboard` off, the clipboard is never read.
+- GNOME also copies each screenshot. With `screenshots` off and `clipboard` on, a screenshot still
+  shows as "Copied image".
 - `clock` is the time shown on hover when nothing plays. `copyText` is the Copy text button.
 - `position`: `top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center` or
   `bottom-right`.

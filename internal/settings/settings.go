@@ -83,7 +83,7 @@ type form struct {
 	pos    widget.Enum
 	x, y   widget.Float
 	save   widget.Clickable
-	status string // shown under the button
+	status string // shown next to the button
 }
 
 func newForm(c config.Config) *form {
@@ -111,6 +111,9 @@ func (f *form) setPosition(p string) {
 func (f *form) slideX(v float32) {
 	lo, hi := config.XRange(f.cfg.Position)
 	f.cfg.OffsetX = lo + step(v*float32(hi-lo), 10)
+	if f.cfg.OffsetX >= -10 && f.cfg.OffsetX <= 10 {
+		f.cfg.OffsetX = 0 // one pixel of the slider can be more than a step, and skip it
+	}
 }
 
 func (f *form) slideY(v float32) { f.cfg.OffsetY = step(v*config.MaxY, 5) }

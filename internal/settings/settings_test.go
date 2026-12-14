@@ -72,3 +72,17 @@ func TestSideDropsNegativeOffset(t *testing.T) {
 		}
 	}
 }
+
+// One pixel of the slider is over 10 px of offset, so 0 can fall between two pixels.
+func TestSidewaysSliderReachesCentre(t *testing.T) {
+	for width := 150; width <= 400; width++ {
+		f, reached := newForm(config.Default()), false
+		for px := range width + 1 {
+			f.slideX(float32(px) / float32(width))
+			reached = reached || f.config().OffsetX == 0
+		}
+		if !reached {
+			t.Errorf("slider %d px wide never gives 0", width)
+		}
+	}
+}
