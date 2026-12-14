@@ -1,4 +1,4 @@
-// Package xwin makes Gio's X11 window behave as a top-centre dock: window type, position,
+// Package xwin makes Gio's X11 window behave as a dock on the primary monitor: window type, position,
 // input shape and hover, all over a separate xgb connection.
 package xwin
 
@@ -6,6 +6,7 @@ import (
 	"image"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
 )
@@ -58,8 +59,9 @@ func (c *Conn) loop() {
 func (c *Conn) Hover() <-chan bool { return c.hover }
 
 // Attach re-maps win as a dock (mutter keeps docks above everything, out of the taskbar and
-// Alt+Tab, and honours their position), moves it to top centre and selects Enter/Leave.
-func (c *Conn) Attach(win uint32) error {
+// Alt+Tab, and honours their position), moves it and selects Enter/Leave. at gets the primary
+// monitor and the window's size, and returns where its top-left corner goes.
+func (c *Conn) Attach(win uint32, at func(mon image.Rectangle, size image.Point) image.Point) error {
 	c.win = xproto.Window(win)
 	atom := func(name string) (xproto.Atom, error) {
 		r, err := xproto.InternAtom(c.x, false, uint16(len(name)), name).Reply()
@@ -94,15 +96,41 @@ func (c *Conn) Attach(win uint32) error {
 	}
 	xproto.MapWindow(c.x, c.win)
 
-	scr := xproto.Setup(c.x).DefaultScreen(c.x)
 	g, err := xproto.GetGeometry(c.x, xproto.Drawable(c.win)).Reply()
 	if err != nil {
 		return err
 	}
+	pos := at(c.monitor(), image.Pt(int(g.Width), int(g.Height)))
 	xproto.ConfigureWindow(c.x, c.win, xproto.ConfigWindowX|xproto.ConfigWindowY,
-		[]uint32{uint32((int(scr.WidthInPixels) - int(g.Width)) / 2), 0}) // flush with top edge
+		[]uint32{uint32(pos.X), uint32(pos.Y)})
 	return xproto.ChangeWindowAttributesChecked(c.x, c.win, xproto.CwEventMask,
 		[]uint32{xproto.EventMaskEnterWindow | xproto.EventMaskLeaveWindow}).Check()
+}
+
+// monitor is the primary monitor, or the whole screen if there is none.
+func (c *Conn) monitor() image.Rectangle {
+	scr := xproto.Setup(c.x).DefaultScreen(c.x)
+	all := image.Rect(0, 0, int(scr.WidthInPixels), int(scr.HeightInPixels))
+	if err := randr.Init(c.x); err != nil {
+		return all
+	}
+	res, err := randr.GetScreenResourcesCurrent(c.x, scr.Root).Reply()
+	if err != nil {
+		return all
+	}
+	prim, err := randr.GetOutputPrimary(c.x, scr.Root).Reply()
+	if err != nil || prim.Output == 0 {
+		return all
+	}
+	out, err := randr.GetOutputInfo(c.x, prim.Output, res.ConfigTimestamp).Reply()
+	if err != nil || out.Crtc == 0 {
+		return all
+	}
+	m, err := randr.GetCrtcInfo(c.x, out.Crtc, res.ConfigTimestamp).Reply()
+	if err != nil || m.Width == 0 {
+		return all
+	}
+	return image.Rect(int(m.X), int(m.Y), int(m.X)+int(m.Width), int(m.Y)+int(m.Height))
 }
 
 // SetInput limits where the window takes the mouse to r; outside it clicks fall through.

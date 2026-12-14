@@ -47,6 +47,36 @@ The service needs `DISPLAY` in the systemd user environment. GNOME sets it; if
 
 GNOME's clipboard-indicator extension is no longer needed for copy feedback and can be disabled.
 
+## Settings
+
+`~/.config/gopill/config.json`. Without the file everything is on and the pill sits at the top
+centre of the primary monitor. Saving the file applies it at once; a file with a mistake in it is
+ignored until it is fixed (see `journalctl --user -u gopill`).
+
+```json
+{
+  "media": true,
+  "clock": true,
+  "battery": true,
+  "bluetooth": true,
+  "screenshots": true,
+  "clipboard": true,
+  "copyText": true,
+  "position": "top-center",
+  "offsetX": 0,
+  "offsetY": 0
+}
+```
+
+- A feature that is off doesn't run: with `clipboard` off, the clipboard is never read.
+- `clock` is the time shown on hover when nothing plays. `copyText` is the Copy text button.
+- `position`: `top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center` or
+  `bottom-right`.
+- `offsetX` moves the pill away from its side by 0 to 1000 px. At the centre it goes from -1000
+  (left) to 1000 (right).
+- `offsetY` moves the pill 0 to 200 px away from the top or bottom edge. The edge itself still opens it.
+- After plugging a monitor in or out, restart gopill: `systemctl --user restart gopill`.
+
 ## Notes
 
 - **Don't start it from VS Code's terminal.** Programs launched from VS Code carry the AppArmor

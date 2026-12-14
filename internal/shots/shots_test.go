@@ -112,3 +112,28 @@ func TestWatchDirRemoved(t *testing.T) {
 		t.Fatal("Watch kept running on a removed folder: the watch is dead, it must return so the caller re-watches")
 	}
 }
+
+func TestWatchDirMatchesName(t *testing.T) {
+	dir, out := t.TempDir(), make(chan string, 4)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go WatchDir(ctx, dir, func(name string) bool { return name == "config.json" }, out)
+	time.Sleep(50 * time.Millisecond)
+	tmp, p := filepath.Join(dir, ".config-1"), filepath.Join(dir, "config.json")
+	for _, n := range []string{filepath.Join(dir, "other.json"), tmp} {
+		if err := os.WriteFile(n, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-out:
+		if got != p {
+			t.Fatalf("got %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no event")
+	}
+}

@@ -1,4 +1,4 @@
-// gopill: a hidden top-centre pill for GNOME (XWayland) showing what's playing.
+// gopill: a hidden pill at the screen edge for GNOME (XWayland) showing what's playing.
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"gioui.org/app"
@@ -17,9 +18,11 @@ import (
 	"gioui.org/io/clipboard"
 	"gioui.org/op"
 	"gioui.org/text"
+	"gioui.org/unit"
 	"gioui.org/widget/material"
 
 	"github.com/AhmedAlaa27/gopill/internal/clip"
+	"github.com/AhmedAlaa27/gopill/internal/config"
 	"github.com/AhmedAlaa27/gopill/internal/hw"
 	"github.com/AhmedAlaa27/gopill/internal/media"
 	"github.com/AhmedAlaa27/gopill/internal/ocr"
@@ -46,6 +49,16 @@ func main() {
 }
 
 func run() error {
+	path, err := config.Path()
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		log.Println("settings:", err)
+	}
+	pos := place(cfg)
+
 	x, err := xwin.Open()
 	if err != nil {
 		return err
@@ -53,7 +66,7 @@ func run() error {
 	defer x.Close()
 
 	w := new(app.Window)
-	w.Option(app.Title("gopill"), app.Size(ui.WinW, ui.WinH), app.Decorated(false))
+	w.Option(app.Title("gopill"), app.Size(ui.WinW, ui.WinH+pos.Lift), app.Decorated(false))
 
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
@@ -70,7 +83,8 @@ func run() error {
 		clipPNG  []byte               // last copied image, written to disk only if opened
 		events   = make(chan any, 16) // event sources -> UI loop; only the loop touches state
 	)
-	view.CopyText = ocr.Available()
+	m.Place, m.NoClock = pos, !cfg.Clock
+	view.CopyText = cfg.CopyText && ocr.Available()
 	send := func(ev any) {
 		events <- ev
 		w.Invalidate()
@@ -80,83 +94,94 @@ func run() error {
 			send(hoverEvent(h))
 		}
 	}()
-	go func() {
-		ch := make(chan media.State)
+	if cfg.Media {
 		go func() {
-			for st := range ch {
-				send(st)
-			}
-		}()
-		for {
-			log.Println("media:", media.Watch(context.Background(), ch))
-			time.Sleep(5 * time.Second) // ponytail: fixed retry; session bus restarts are rare
-		}
-	}()
-	go func() {
-		ch := make(chan hw.Event)
-		go func() {
-			for ev := range ch {
-				send(ev)
-			}
-		}()
-		for {
-			log.Println("battery, bluetooth:", hw.Watch(context.Background(), ch))
-			time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
-		}
-	}()
-	go func() {
-		home, _ := os.UserHomeDir()
-		ud, _ := os.ReadFile(filepath.Join(home, ".config", "user-dirs.dirs"))
-		ch := make(chan string)
-		go func() {
-			for p := range ch {
-				img, err := decodeThumb(p)
-				if err != nil {
-					log.Println("screenshot:", err) // still peek, without a thumbnail
+			ch := make(chan media.State)
+			go func() {
+				for st := range ch {
+					send(st)
 				}
-				send(shotEvent{p, img})
+			}()
+			for {
+				log.Println("media:", media.Watch(context.Background(), ch))
+				time.Sleep(5 * time.Second) // ponytail: fixed retry; session bus restarts are rare
 			}
 		}()
-		dir := shots.Dir(home, ud)
-		for {
-			// GNOME creates the folder on the first screenshot; make it now so the watch can start.
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				log.Println("screenshots:", err)
-			}
-			log.Println("screenshots:", shots.Watch(context.Background(), dir, ch))
-			time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
-		}
-	}()
-	go func() {
-		ch := make(chan clip.Item)
+	}
+	if cfg.Battery || cfg.Bluetooth {
 		go func() {
-			for it := range ch {
-				if it.PNG == nil {
-					// TextTarget stats the path: done here, a hung mount can't freeze the UI loop.
-					target, _ := open.TextTarget(it.Text)
-					send(clipText{ui.PreviewText(it.Text, 60), target})
-					continue
+			ch := make(chan hw.Event)
+			go func() {
+				for ev := range ch {
+					if wanted(cfg, ev.Kind) {
+						send(ev)
+					}
 				}
-				img, err := pic.Decode(it.PNG)
-				if err != nil {
-					log.Println("clipboard image:", err)
-					continue
-				}
-				send(clipImage{it.PNG, pic.Thumb(img, 112)})
+			}()
+			for {
+				log.Println("battery, bluetooth:", hw.Watch(context.Background(), ch))
+				time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
 			}
 		}()
-		for {
-			log.Println("clipboard:", clip.Watch(context.Background(), ch))
-			time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
-		}
-	}()
+	}
+	if cfg.Screenshots {
+		go func() {
+			home, _ := os.UserHomeDir()
+			ud, _ := os.ReadFile(filepath.Join(home, ".config", "user-dirs.dirs"))
+			ch := make(chan string)
+			go func() {
+				for p := range ch {
+					img, err := decodeThumb(p)
+					if err != nil {
+						log.Println("screenshot:", err) // still peek, without a thumbnail
+					}
+					send(shotEvent{p, img})
+				}
+			}()
+			dir := shots.Dir(home, ud)
+			for {
+				// GNOME creates the folder on the first screenshot; make it now so the watch can start.
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					log.Println("screenshots:", err)
+				}
+				log.Println("screenshots:", shots.Watch(context.Background(), dir, ch))
+				time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
+			}
+		}()
+	}
+	if cfg.Clipboard {
+		go func() {
+			ch := make(chan clip.Item)
+			go func() {
+				for it := range ch {
+					if it.PNG == nil {
+						// TextTarget stats the path: done here, a hung mount can't freeze the UI loop.
+						target, _ := open.TextTarget(it.Text)
+						send(clipText{ui.PreviewText(it.Text, 60), target})
+						continue
+					}
+					img, err := pic.Decode(it.PNG)
+					if err != nil {
+						log.Println("clipboard image:", err)
+						continue
+					}
+					send(clipImage{it.PNG, pic.Thumb(img, 112)})
+				}
+			}()
+			for {
+				log.Println("clipboard:", clip.Watch(context.Background(), ch))
+				time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
+			}
+		}()
+	}
+	go watchConfig(cfg, path)
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
 		case app.X11ViewEvent:
 			if e.Valid() {
-				if err := x.Attach(uint32(e.Window)); err != nil {
+				if err := x.Attach(uint32(e.Window), pos.Origin); err != nil {
 					return err
 				}
 				attached = true
@@ -213,11 +238,11 @@ func run() error {
 						m.ShowPeek(ui.Peek{Kind: ui.PeekImage, Title: "Copied image", Thumb: ev.img}, e.Now)
 					case readDone:
 						text, msg := ev.result(clip.Copies())
-						if text != "" { // the clipboard watcher then shows "Copied"
+						if text != "" {
 							gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
 						}
-						if msg != "" {
-							m.ShowPeek(ui.Peek{Kind: ui.PeekText, Title: msg}, e.Now)
+						if p, ok := readPeek(text, msg, cfg.Clipboard); ok {
+							m.ShowPeek(p, e.Now)
 						}
 						if text == "" && msg == "" && m.Peek().Busy {
 							m.Dismiss(e.Now) // dropped for a newer copy that shows no peek itself
@@ -274,6 +299,62 @@ func run() error {
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+// place is where cfg puts the pill.
+func place(cfg config.Config) ui.Place {
+	p := ui.Place{Bottom: strings.HasPrefix(cfg.Position, "bottom-"), OffX: cfg.OffsetX, Lift: unit.Dp(cfg.OffsetY)}
+	switch {
+	case strings.HasSuffix(cfg.Position, "-left"):
+		p.Side = -1
+	case strings.HasSuffix(cfg.Position, "-right"):
+		p.Side = 1
+	}
+	return p
+}
+
+// wanted reports whether cfg asks for hardware events of kind k: both halves share one watcher.
+func wanted(cfg config.Config, k hw.Kind) bool {
+	if k == hw.Connected || k == hw.Disconnected {
+		return cfg.Bluetooth
+	}
+	return cfg.Battery
+}
+
+// watchConfig restarts gopill when the settings at path stop being cur. The process ID stays, so
+// systemd doesn't notice.
+func watchConfig(cur config.Config, path string) {
+	ch := make(chan string)
+	go func() {
+		for range ch {
+			if !changed(cur, path) {
+				continue
+			}
+			exe, err := os.Executable()
+			if err == nil {
+				err = syscall.Exec(exe, os.Args, os.Environ())
+			}
+			log.Println("settings: restart:", err)
+		}
+	}()
+	dir, name := filepath.Split(path)
+	for {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Println("settings:", err)
+		}
+		log.Println("settings:", shots.WatchDir(context.Background(), dir, func(n string) bool { return n == name }, ch))
+		time.Sleep(5 * time.Second) // ponytail: fixed retry, as for media
+	}
+}
+
+// changed reports whether the settings at path can be read and differ from cur.
+func changed(cur config.Config, path string) bool {
+	c, err := config.Load(path)
+	if err != nil {
+		log.Println("settings:", err)
+		return false
+	}
+	return c != cur
 }
 
 // artLoaded is cover art fetched for url; img is nil if that failed.
@@ -383,6 +464,18 @@ func (r readDone) result(copies uint64) (text, msg string) {
 		return "", "No text found"
 	}
 	return r.text, ""
+}
+
+// readPeek is what to show once an image was read, if anything. Copied text is the clipboard
+// watcher's to announce, if that is on.
+func readPeek(text, msg string, clipboard bool) (ui.Peek, bool) {
+	switch {
+	case msg != "":
+		return ui.Peek{Kind: ui.PeekText, Title: msg}, true
+	case text != "" && !clipboard:
+		return ui.Peek{Kind: ui.PeekText, Title: "Copied", Detail: ui.PreviewText(text, 60)}, true
+	}
+	return ui.Peek{}, false
 }
 
 // readImage reads the text in p's image: a screenshot's file, or the copied png.
