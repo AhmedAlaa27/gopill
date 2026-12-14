@@ -141,7 +141,9 @@ func (v *View) Layout(gtx layout.Context, th *material.Theme, m *Model, ms media
 	gtx.Constraints = layout.Exact(to.Size())
 	switch m.Shown() {
 	case Card:
-		v.card(gtx, th, ms, art, now, &act)
+		if ms.Player != "" || !m.NoClock { // else it is closing because the player quit
+			v.card(gtx, th, ms, art, now, &act)
+		}
 	case Peeking:
 		v.peek(gtx, th, m.Peek(), ms, art, now)
 	}

@@ -56,15 +56,18 @@ const (
 	stripW   = 220 // px
 	stripH   = 2   // px
 
-	// WinW and WinH are the window: the card plus room for topGap, shadow and overshoot.
+	// WinW and WinH are the window: the card plus room for edgeGap, shadow and overshoot.
 	WinW, WinH   = unit.Dp(388), unit.Dp(390)
 	cardW, cardH = unit.Dp(340), unit.Dp(350)
 	peekW, peekH = unit.Dp(320), unit.Dp(40)
-	topGap       = unit.Dp(8)
+	edgeGap      = unit.Dp(8)
 )
 
 // Model decides phase, peek and the animated rect. Time is always passed in.
 type Model struct {
+	Place   Place // set before first use
+	NoClock bool  // without a player there is no card; set before first use
+
 	phase   Phase
 	closing Phase // what was open before Hidden, still drawn while it closes
 	player  bool  // something to show in the card
@@ -113,6 +116,9 @@ func (m *Model) SetPlayer(on bool, now time.Time) {
 		m.start(now)
 	}
 	m.player = on
+	if m.phase == Card && !on && m.NoClock {
+		m.rest(now)
+	}
 }
 
 // Shown is the phase to draw: while closing, the one that was open.
@@ -128,7 +134,7 @@ func (m *Model) Hover(in bool, now time.Time) {
 	m.hover = in
 	switch m.phase {
 	case Hidden:
-		if in {
+		if in && (m.player || !m.NoClock) {
 			m.setPhase(Card, now)
 		}
 	case Card:
@@ -259,11 +265,11 @@ func (m *Model) target(p Phase, win image.Point, dp func(unit.Dp) int) image.Rec
 	w, h := dp(cardW), dp(cardH)
 	switch {
 	case p == Hidden:
-		return image.Rect((win.X-stripW)/2, 0, (win.X+stripW)/2, stripH)
+		return m.Place.rect(win, stripW, stripH, 0, 0)
 	case p == Peeking || !m.player:
 		w, h = dp(peekW), dp(peekH)
 	}
-	return image.Rect((win.X-w)/2, dp(topGap), (win.X+w)/2, dp(topGap)+h)
+	return m.Place.rect(win, w, h, dp(edgeGap), dp(edgeGap)+dp(m.Place.Lift))
 }
 
 // Rect is the current animated rect in a window of size win.
@@ -274,9 +280,7 @@ func (m *Model) Rect(win image.Point, dp func(unit.Dp) int) image.Rectangle {
 	return m.last
 }
 
-// Input is Rect extended to the top edge, so the pointer can cross topGap without leaving.
+// Input is Rect extended to the screen edge, so the pointer can cross edgeGap without leaving.
 func (m *Model) Input(win image.Point, dp func(unit.Dp) int) image.Rectangle {
-	r := m.Rect(win, dp)
-	r.Min.Y = 0
-	return r
+	return m.Place.reach(m.Rect(win, dp), win)
 }
