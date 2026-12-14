@@ -3,6 +3,8 @@
 A hidden pill at the top centre of the screen for GNOME, written in Go. Loosely inspired by
 [Pebbly](https://github.com/nixesty/pebbly).
 
+![gopill showing the player, then copying the text out of a screenshot](docs/demo.gif)
+
 - **Now playing:** hover the top-centre edge to open a card with cover art, title, artist and a
   progress bar (click it to seek), plus previous / play-pause / next. Works with any MPRIS player
   (Spotify included). With no player, it shows the time and date.
@@ -19,6 +21,9 @@ A hidden pill at the top centre of the screen for GNOME, written in Go. Loosely 
 
 Target: Ubuntu 26.04, GNOME on Wayland. gopill is an X11 client running under XWayland, because
 GNOME offers Wayland apps no always-on-top windows and no background clipboard access.
+
+GNOME's own top bar covers the pill at the top of the screen. Pick another position in the settings,
+or move the bar (for example with the dash-to-panel extension).
 
 ## Build
 
